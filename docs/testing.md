@@ -125,7 +125,16 @@ Neither of these two runs covers the changes of 2026-11-28; the next one covers 
 
 All 16 workers ran their full time; no line of a sanitizer error is in their logs.
 
-**This run does not cover the changes to ChangeCipherSpec, record versions and the empty list** (commit `015ff1b`, `src/ssl/ssl_engine.c` and the server handshake; [conformance.md](conformance.md)): they were made on 2026-11-28 after it began and had 2 minutes of fuzzing (above).
+This run does not cover the changes to ChangeCipherSpec, record versions and the empty list (commit `015ff1b`, `src/ssl/ssl_engine.c` and the server handshake; [conformance.md](conformance.md)): they were made on 2026-11-28 after it began. The next run covers them.
+
+**The 24 hour run of commit `0302fe3`** (read on 2026-12-03), `master` with those changes: the same machine, script and settings as the run of `35dc0b2`, binaries built with clang 18, from 2026-11-29 15:25 to 11-30 15:25 (+02:00). It began with 16 new seeds per target and the corpus of the run of `35dc0b2`.
+
+| Target | Runs, all workers | Corpus at the end | Coverage (`cov` / `ft`) | Artifacts |
+|---|---|---|---|---|
+| client | 90 990 635 | 20 176 | 1323 / 4282 | **none** |
+| server | 112 029 546 | 24 960 | 1284 / 4147 | **none** |
+
+All 16 workers ran their full time; no line of a sanitizer error is in their logs.
 
 ## Size and speed (2026-11-20, one machine)
 
