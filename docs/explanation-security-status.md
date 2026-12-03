@@ -12,7 +12,7 @@
 - Interop: OpenSSL, GnuTLS, Go, grpc-go, nim-grpc, both roles, with mutual TLS, HelloRetryRequest, KeyUpdate and resumption.
 - Mutation checks: wrong labels and wrong contexts were put in on purpose to see that a test fails.
 - Sanitizers: AddressSanitizer and UndefinedBehaviorSanitizer (the alignment check off) on the unit tests and the interop runs.
-- Fuzzing: libFuzzer on the client and server engines with a build in which the cryptographic checks are off (so the fuzzer reaches the parser). 24 hour runs found nothing, the last two finished on 2026-11-27 and 28; the changes of 2026-11-28 have none ([testing](testing.md)).
+- Fuzzing: libFuzzer on the client and server engines with a build in which the cryptographic checks are off (so the fuzzer reaches the parser). 24 hour runs found nothing, the last one finished on 2026-11-29; the changes of 2026-11-28 made after it began have none ([testing](testing.md)).
 
 ## What is known to be missing
 
