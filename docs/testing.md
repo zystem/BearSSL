@@ -114,7 +114,27 @@ The same commit `8af7ae2` broke the seed generator (`test/fuzz/mkseeds.sh` stopp
 
 All workers of both runs ran their full time; no line of a sanitizer error is in their logs. The first run began with 16 new seeds per target and the corpus of the run of `0fa53ee`; the second with 16 new seeds and a copy of the first one's corpus, taken while it ran. From 02:03 to 23:32 on 2026-11-27 the two runs shared the machine (24 workers on 24 threads, beside the virtual machines). The coverage figures are of different code and do not compare.
 
-**Neither run covers the changes of 2026-11-28** ([rfc9846.md](rfc9846.md): alert levels, record boundaries, checks of the ClientHello and of extensions); those, and the ChangeCipherSpec changes made later that day, had 2 minutes of fuzzing (above).
+Neither of these two runs covers the changes of 2026-11-28; the next one covers part of them.
+
+**The 24 hour run of commit `35dc0b2`** (read on 2026-11-29), `master` after the changes for [RFC 9846](rfc9846.md): 192.168.100.4, `test/fuzz/run.sh`, both targets at the same time, 8 workers each, `nice 19`, 86 400 s each, binaries built with clang 18, from 2026-11-28 13:38 to 11-29 13:38 (+02:00). It began with 16 new seeds per target and the corpus of the run of `beea7d3`.
+
+| Target | Runs, all workers | Corpus at the end | Coverage (`cov` / `ft`) | Artifacts |
+|---|---|---|---|---|
+| client | 98 319 307 | 19 432 | 1311 / 4240 | **none** |
+| server | 114 741 862 | 24 099 | 1272 / 4101 | **none** |
+
+All 16 workers ran their full time; no line of a sanitizer error is in their logs.
+
+This run does not cover the changes to ChangeCipherSpec, record versions and the empty list (commit `015ff1b`, `src/ssl/ssl_engine.c` and the server handshake; [conformance.md](conformance.md)): they were made on 2026-11-28 after it began. The next run covers them.
+
+**The 24 hour run of commit `0302fe3`** (read on 2026-12-03), `master` with those changes: the same machine, script and settings as the run of `35dc0b2`, binaries built with clang 18, from 2026-11-29 15:25 to 11-30 15:25 (+02:00). It began with 16 new seeds per target and the corpus of the run of `35dc0b2`.
+
+| Target | Runs, all workers | Corpus at the end | Coverage (`cov` / `ft`) | Artifacts |
+|---|---|---|---|---|
+| client | 90 990 635 | 20 176 | 1323 / 4282 | **none** |
+| server | 112 029 546 | 24 960 | 1284 / 4147 | **none** |
+
+All 16 workers ran their full time; no line of a sanitizer error is in their logs.
 
 ## Size and speed (2026-11-20, one machine)
 
