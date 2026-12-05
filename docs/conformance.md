@@ -130,9 +130,23 @@ The review also notes that RFC 9846 has replaced RFC 8446: a claim of conformanc
 | rustls [#3313](https://github.com/rustls/rustls/pull/3313), [#3315](https://github.com/rustls/rustls/pull/3315) | Encrypting beyond the limits of the cipher; encrypting after a fatal alert | Not looked at (by reading: after it has failed the engine writes at most the one fatal alert, since 2026-11-27) |
 | OpenSSL [#33460](https://github.com/openssl/openssl/issues/33460) | The all-zero check of X25519 skipped on one code path | We had no such check at all: fixed above |
 
+## The failures that had not been looked at (2026-12-05)
+
+All 57 scripts on the code of that day: 2168 probes passed, 759 failed (`master` the same day: 2159 and 771; apart from the two scripts that draw probes at random, the same results per script before the fix of `zero-length-data`). One finding was a fault of ours: `zero-length-data` showed that an empty record of application data inside a handshake was dropped (fixed, [rfc9846.md](rfc9846.md); the script is now in the gate). The rest, as far as the first error of each script shows:
+
+| Cause | Scripts |
+|---|---|
+| Not implemented: finite-field groups, X448, Brainpool, Ed25519/Ed448, RSA-PSS keys (`rsa_pss_pss_*`), CCM suites, certificate compression, 0-RTT, ML-KEM, ML-DSA, post-handshake authentication | `ffdhe-*`, `crfg-curves`, `ecdhe-curves`, `serverhello-random`, `unrecognised-groups`, `ecdhe-brainpool-curves`, `eddsa`, `rsapss-signatures`, `symetric-ciphers`, `certificate-compression`, `0rtt-garbage`, `non-support`, `mlkem`, `mldsa-*`, `post-handshake-auth`, `dhe-shared-secret-padding` |
+| Limits of our test server: an RSA key only (no ECDSA), TLS 1.3 suites only, no client certificates, no session cache that lasts, sends no KeyUpdate of its own, echoes data where a script waits for a ticket | `ecdsa-support`, `ecdsa-in-certificate-verify`, `minerva`, `version-negotiation`, `certificate-request`, `certificate-verify`, `client-certificate-compression`, `session-resumption`, `psk_ke`, `psk_dhe_ke`, `keyupdate-from-server`, `connection-abort` |
+| A check that RFC 9846 leaves to the server, which we do not make: a second ClientHello that differs from the first in unknown extensions; a key share for a group that is not in `supported_groups`; obsolete group numbers | `shuffled-extentions`, `obsolete-curves`, `no-unknown-groups` |
+| Our reading of the RFC differs (every ChangeCipherSpec before the Finished is dropped) | `multiple-ccs-messages` |
+
+This is a reading of the first error of each script, not of each of the 759 probes.
+
 ## Ideas not taken, for later
 
 - Run the same scripts against the client: tlsfuzzer has no client mode in the scripts used here; a client test needs a scripted server (the unit tests in `test/test_crypto.c` do this for HelloRetryRequest and the downgrade sentinel).
 - BoringSSL and NSS as peers (named in the TLS working group list); wolfSSL and rustls as peers: not built or run.
 - Open from the review: the ticket and the cache have no stateless form; the secrets that the application holds (the resumption secret in a saved `br_ssl_session_parameters`, the copies the application makes) are the application's to wipe; the handshake is written in T0 and has no line or branch figure; ARM, big-endian and 32-bit were not run on the laptop (no cross compiler, emulator or 32-bit libraries); the CI job `portability` runs them on other machines of GitHub (aarch64 and macOS on Apple silicon natively, x86 32 bit, and s390x in an emulator for the big-endian case, a subset of the tests there) and passes on the pull requests merged since; the object code was inspected for one function only (below).
+- The three optional checks of the second table above.
 - Keep the table of scripts that fail for a reason we accept in a file and make CI compare it, so that a script that starts to fail is noticed (today only the list `GATE` in `test/tlsfuzzer/run.sh` is checked).

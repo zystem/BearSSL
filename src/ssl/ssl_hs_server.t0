@@ -518,6 +518,22 @@ cc: set-max-frag-len ( len -- ) {
 : neg-bit ( bit -- )
 	addr-tls13_neg get8 or addr-tls13_neg set8 ;
 
+\ Set a bit of tls13_chx, about the extensions of the ClientHello: 1
+\ signature_algorithms_cert was seen, 2 there is an extension that we know
+\ and that does not belong there, 4 the list of signature_algorithms_cert is
+\ empty. They are checked if TLS 1.3 is chosen.
+: chx-bit ( bit -- )
+	addr-tls13_chx get8 or addr-tls13_chx set8 ;
+
+: check-ClientHello-extensions13 ( -- )
+	addr-tls13_chx get8 2 and if 47 fail-alert then
+	addr-tls13_chx get8 4 and if 50 fail-alert then
+	\ without signature_algorithms_cert the other list is for
+	\ certificates too
+	addr-tls13_chx get8 1 and ifnot
+		addr-hashes get32 addr-tls13_peer_cert_algs set32
+	then ;
+
 \ Read the Signature Algorithms extension.
 : read-signatures ( lim -- lim )
 	\ Open extension value.
@@ -705,6 +721,34 @@ cc: tls13-sigalgs-list ( -- len ) {
 		{
 			ENG->pad[n ++] = 8;
 			ENG->pad[n ++] = (unsigned char)h;
+		}
+	}
+	T0_PUSH((uint32_t)n);
+}
+
+\ Build in the pad the list of the signature algorithms that we accept in the
+\ certificates of a client (signature_algorithms_cert of the TLS 1.3
+\ CertificateRequest); returns its length in bytes. The X.509 engine does not
+\ verify RSA-PSS signatures in certificates.
+cc: tls13-cert-sigalgs-list ( -- len ) {
+	size_t n;
+	int h;
+
+	n = 0;
+	for (h = 4; h <= 6; h ++) {
+		if (br_multihash_getimpl(&ENG->mhash, h) != NULL
+			&& ENG->iecdsa != 0)
+		{
+			ENG->pad[n ++] = (unsigned char)h;
+			ENG->pad[n ++] = 3;
+		}
+	}
+	for (h = 4; h <= 6; h ++) {
+		if (br_multihash_getimpl(&ENG->mhash, h) != NULL
+			&& (ENG->irsavrfy != 0 || ENG->irsapssvrfy != 0))
+		{
+			ENG->pad[n ++] = (unsigned char)h;
+			ENG->pad[n ++] = 1;
 		}
 	}
 	T0_PUSH((uint32_t)n);
@@ -903,6 +947,8 @@ cc: tls13-srv-make-ticket ( -- len ) {
 	0 addr-tls13_cauth set8
 	0 addr-tls13_resumed set8
 	0 addr-tls13_binder_len set8
+	0 addr-tls13_peer_cert_algs set32
+	0 addr-tls13_chx set8
 
 	\ Get maximum protocol version from client.
 	read16 dup { client-version-max } addr-client_max_version set16
@@ -1070,7 +1116,18 @@ cc: tls13-srv-make-ticket ( -- len ) {
 					read-client-psk
 				endof
 
+				\ Signature Algorithms for certificates (TLS 1.3).
+				0x0032 of
+					1 chx-bit
+					read16 open-elt
+					dup 2 <= if 4 chx-bit then
+					read-list-sign-algos
+					addr-tls13_peer_cert_algs set32
+					close-elt
+				endof
+
 				\ Other extensions are ignored.
+				dup 1 ext-misplaced? if 2 chx-bit then
 				drop read-ignore-16 0
 			endcase
 		repeat
@@ -1086,6 +1143,7 @@ cc: tls13-srv-make-ticket ( -- len ) {
 	addr-version_max get16 0x0303 > and if
 		\ TLS 1.3 allows the null compression method and nothing else.
 		ok-compression one-compression and ifnot 47 fail-alert then
+		check-ClientHello-extensions13
 		do-ClientHello13
 		0 ret
 	then
@@ -1777,14 +1835,21 @@ cc: verify-CV-sig ( sig-len -- err ) {
 \ anchors.
 : write-CertificateRequest13 ( -- )
 	tls13-sigalgs-list { sl }
+	tls13-cert-sigalgs-list { cl }
 	ta-names-total-length { tl }
 	13 write8
-	sl 6 + tl if tl 6 + + then
+	sl 6 + cl if cl 6 + + then tl if tl 6 + + then
 	dup 3 + write24
 	0 write8
 	write16
+	tls13-sigalgs-list drop
 	0x000D write16 sl 2+ write16 sl write16
 	addr-pad sl write-blob
+	cl if
+		tls13-cert-sigalgs-list drop
+		0x0032 write16 cl 2+ write16 cl write16
+		addr-pad cl write-blob
+	then
 	tl if
 		0x002F write16 tl 2+ write16 tl write16
 		begin-ta-name-list
@@ -1833,7 +1898,7 @@ cc: verify-CV-sig ( sig-len -- err ) {
 		close-elt
 		cert-hash-cert-end
 		x509-end-cert
-		read16 skip-blob
+		read-cert-extensions
 	repeat
 	close-elt
 	close-elt

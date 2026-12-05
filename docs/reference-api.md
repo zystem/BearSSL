@@ -24,11 +24,12 @@ The TLS 1.3 suites are in no profile: add them to the list of `br_ssl_engine_set
 | `br_ssl_engine_tls13_ticket_count(cc)` | new | Number of tickets sent (server) or received (client) on this connection. |
 | `br_ssl_engine_set_tls13_time(cc, seconds)` | new | The clock for tickets: a steady time in seconds (differences only). With it a client sends the true age of a ticket and does not offer one older than its lifetime (at most 7 days), and a server does not resume a session older than 7 days. **Without it a ticket does not expire by itself** (the default): it lasts until the server's cache drops it. Call it before each `*_reset()`. |
 | `br_ssl_engine_set_tls13_clock_required(cc, required)` | new | With a non-zero value an engine that was given no clock does not use tickets (a client does not offer one, a server does not resume): a full handshake. Default 0. |
+| `br_ssl_engine_get_tls13_peer_cert_sig_algs(cc)` | new | The signature algorithms that the TLS 1.3 peer accepts in certificates (`signature_algorithms_cert`, else `signature_algorithms`): bit `h` RSA PKCS#1 v1.5, `8 + h` ECDSA, `16 + h` RSA-PSS with hash `h`. A server has it from the ClientHello (also in its policy handler), a client from the CertificateRequest (also in its certificate handler). 0 outside TLS 1.3. The engine does not check a chain against it. |
 | `br_ssl_engine_tls13_client_cert_hash(cc, out)` | new | Server: 1 and the SHA-256 of the client's certificate (32 bytes) if the client authenticated itself with a certificate in this handshake or in the one that created the resumed session; the value of a resumed session comes from the cache. 0 otherwise. |
 | `br_ssl_session_cache_lru_wipe(cc)` | new | Overwrites the whole storage of the LRU cache and leaves the cache uninitialised. `br_ssl_session_cache_lru_forget()` now also overwrites the secret of the entry. |
 | `br_ssl_engine_set_tls13_key_update_interval(cc, records)` | new | Change the sending key after this number of records. Default 0: the limit of the cipher (see below). |
 | `br_ssl_server_set_tls13_policy_id(cc, id)` | new | A number stored with each session in the cache; a session is resumed only if it is the same now. Change it when the trust anchors, the need for client certificates or the server certificate change. Default 0. |
-| `br_ssl_engine_context` | grew by 2592 bytes | 3616 to 6208 bytes; the client context 6312, the server context 6720. Rebuild everything that includes the header. |
+| `br_ssl_engine_context` | grew by 2592 bytes (more since 2026-12-05, a few fields: not measured) | 3616 to 6208 bytes; the client context 6312, the server context 6720. Rebuild everything that includes the header. |
 | `br_ssl_engine_context.rp_stack` | 32 to 48 entries | The handshake code needs a deeper return stack. |
 
 The record size limit extension (RFC 8449) is offered and honoured with TLS 1.3 without a setting.
@@ -52,7 +53,7 @@ In a TLS 1.3 connection (and, when TLS 1.3 is enabled, before the version is cho
 | `BR_ERR_TOO_LARGE` | `record_overflow` (22) |
 | `BR_ERR_BAD_PARAM`, `BR_ERR_BAD_LENGTH`, `BR_ERR_BAD_ALERT`, `BR_ERR_BAD_HANDSHAKE`, `BR_ERR_OVERSIZED_ID`, `BR_ERR_LIMIT_EXCEEDED` | `decode_error` (50); a CertificateRequest without `signature_algorithms` is `missing_extension`, a KeyUpdate with an unknown request value is `illegal_parameter`, a record with a length over the limit `record_overflow` |
 | `BR_ERR_BAD_CIPHER_SUITE`, `BR_ERR_BAD_COMPRESSION`, `BR_ERR_BAD_FRAGLEN`, `BR_ERR_BAD_SECRENEG`, `BR_ERR_BAD_SNI`, `BR_ERR_RESUME_MISMATCH`, `BR_ERR_INVALID_ALGORITHM` | `illegal_parameter` (47) |
-| `BR_ERR_EXTRA_EXTENSION` | `unsupported_extension` (110); `illegal_parameter` for an extension of TLS 1.2 in a TLS 1.3 ServerHello, and for one of `signature_algorithms`, `pre_shared_key`, `supported_versions`, `cookie`, `psk_key_exchange_modes` or `key_share` in EncryptedExtensions |
+| `BR_ERR_EXTRA_EXTENSION` | `unsupported_extension` (110); `illegal_parameter` for an extension of TLS 1.2 in a TLS 1.3 ServerHello, and for an extension of RFC 9846 in a message where it does not belong (a ClientHello, ServerHello, HelloRetryRequest, EncryptedExtensions, CertificateRequest, Certificate or NewSessionTicket) |
 | `BR_ERR_BAD_FINISHED`, `BR_ERR_BAD_SIGNATURE` | `decrypt_error` (51); a Finished of a wrong length received by a server is `decode_error` |
 | `BR_ERR_BAD_VERSION`, `BR_ERR_UNSUPPORTED_VERSION` | `protocol_version` (70); the downgrade sentinel is `illegal_parameter` |
 | `BR_ERR_WRONG_KEY_USAGE` | `unsupported_certificate` (43) |
@@ -63,13 +64,13 @@ In a TLS 1.3 connection (and, when TLS 1.3 is enabled, before the version is cho
 
 A server also answers a TLS 1.3 ClientHello itself, before any key, with `protocol_version` when its `legacy_version` is not 0x0303, with `illegal_parameter` when it offers compression, and with `missing_extension` (109) when `signature_algorithms`, `supported_groups`, `key_share` or `psk_key_exchange_modes` is missing where [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846.html) section 9.2 asks for it.
 
-**ChangeCipherSpec and record versions** (TLS 1.3): an unprotected ChangeCipherSpec of one byte 1 is dropped until the peer has finished its handshake; after that, or protected, it is `unexpected_message`. The version in the header of an unprotected record is ignored once TLS 1.3 is chosen; a protected record must carry 0x0303. An empty list of signature algorithms in a ClientHello is `decode_error`.
+**ChangeCipherSpec and record versions** (TLS 1.3): an unprotected ChangeCipherSpec of one byte 1 is dropped until the peer has finished its handshake; after that, or protected, it is `unexpected_message`. The version in the header of an unprotected record is ignored once TLS 1.3 is chosen; a protected record must carry 0x0303. An empty list of signature algorithms in a ClientHello is `decode_error`. An empty record of application data without protection, or before the peer's Finished, or in the middle of a message, is `unexpected_message`.
 
 **Alerts received** (TLS 1.3, once keys are in use): the level is not looked at. `close_notify` closes the connection, `user_canceled` is ignored, and every other alert, known or not, ends the connection with `BR_ERR_RECV_FATAL_ALERT` plus its number. TLS 1.2 and older behave as upstream: a warning is ignored.
 
 ## Keys of the records
 
-A TLS 1.3 engine sends a KeyUpdate (it asks nothing of the peer) when it has sent 2^24 records with one key for AES-GCM, or 2^32 for ChaCha20-Poly1305 (RFC 8446 section 5.5 gives about 2^24.5 for AES-GCM), or earlier with `br_ssl_engine_set_tls13_key_update_interval()`. At 23 726 566 records with AES-GCM (2^40 with ChaCha20-Poly1305) without a change it stops with `BR_ERR_KEY_LIMIT`. The check runs when a record has been sent and the application polls the engine, so it does not need a call of yours. The peer's KeyUpdate is applied as before.
+A TLS 1.3 engine sends a KeyUpdate (it asks nothing of the peer) when it has sent 2^24 records with one key for AES-GCM, or 2^32 for ChaCha20-Poly1305 (RFC 8446 section 5.5 gives about 2^24.5 for AES-GCM), or earlier with `br_ssl_engine_set_tls13_key_update_interval()`. At 23 726 566 records with AES-GCM (2^40 with ChaCha20-Poly1305) without a change it stops with `BR_ERR_KEY_LIMIT`. The check runs when a record has been sent and the application polls the engine, so it does not need a call of yours. The peer's KeyUpdate is applied as before. An engine sends at most 2^48-1 KeyUpdate messages in a connection (RFC 9846 section 4.7.3); after that it ignores a request of the peer and stops at the limit of records.
 
 ## Server policy handlers (`br_ssl_server_policy_class`)
 

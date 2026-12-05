@@ -7,6 +7,9 @@
  * so the fuzzer controls the inner content without knowing keys) and accepts
  * every CertificateVerify and Finished. This is for fuzzing only.
  *
+ * Bit 0x08 of the configuration byte limits the engine to TLS 1.2: that code
+ * keeps its cryptography here, so only its unprotected messages are reached.
+ *
  * Input: one configuration byte, then the bytes that the peer sends, which
  * are fed to the engine as the TCP stream in chunks of a size chosen by the
  * configuration byte. A record that is protected after the ServerHello
@@ -136,8 +139,10 @@ setup(uint8_t cfg)
 		br_ssl_engine_set_x509(eng, &xc.vtable);
 #endif
 	}
-	br_ssl_engine_set_versions(eng, (cfg & 0x08) ? BR_TLS12 : BR_TLS12,
-		BR_TLS13);
+	/* with 0x08 the engine knows TLS 1.2 only (the handshake code of
+	   that version, up to the first protected record) */
+	br_ssl_engine_set_versions(eng, BR_TLS12,
+		(cfg & 0x08) ? BR_TLS12 : BR_TLS13);
 	br_ssl_engine_set_suites(eng, SUITES, sizeof SUITES / sizeof SUITES[0]);
 	br_ssl_engine_set_protocol_names(eng, PROTOS, 2);
 	br_ssl_engine_set_buffer(eng, iobuf, sizeof iobuf, 1);

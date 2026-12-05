@@ -387,6 +387,17 @@ addr-ctx: hash_id
 	tls13-offered? supports-rsa-pss? and if 6 + then
 	dup if 6 + then ;
 
+\ Length of the signature_algorithms_cert extension (TLS 1.3). It is sent
+\ when RSA-PSS is listed in signature_algorithms: the X.509 engine does not
+\ verify RSA-PSS signatures in certificates. The list is the other one
+\ without those three entries.
+: ext-sigcert-length ( -- len )
+	tls13-offered? supports-rsa-pss? and if
+		ext-signatures-length 6 - dup 6 <= if drop 0 then
+	else
+		0
+	then ;
+
 \ Length of Supported Versions extension: TLS 1.3, then each version from
 \ TLS 1.2 down to the minimum version.
 : ext-versions-length ( -- len )
@@ -541,6 +552,7 @@ cc: ext-ALPN-length ( -- len ) {
 	\ This does not take padding extension into account.
 	ext-reneg-length ext-sni-length + ext-frag-length +
 	ext-signatures-length +
+	ext-sigcert-length +
 	ext-supported-curves-length + ext-point-format-length +
 	ext-ALPN-length +
 	ext-versions-length + ext-keyshare-length + ext-rsl-length +
@@ -635,6 +647,13 @@ cc: ext-ALPN-length ( -- len ) {
 				0x0805 write16
 				0x0806 write16
 			then
+		then
+		ext-sigcert-length if
+			0x0032 write16          \ extension type (50)
+			ext-sigcert-length 4 - dup write16 \ extension length
+			2 - write16             \ list length
+			supports-ecdsa? if 3 write-hashes then
+			supports-rsa-sign? if 1 write-hashes then
 		then
 		\ TODO: add an API to specify preference order for curves.
 		\ Right now we send Curve25519 first, then other curves in
@@ -1025,14 +1044,14 @@ cc: DEBUG-BLOB ( addr len -- ) {
 
 				\ Cookie (HelloRetryRequest only).
 				0x002C of
-					hrr ifnot ERR_EXTRA_EXTENSION fail then
+					hrr ifnot ERR_EXTRA_EXTENSION 47 fail-as then
 					read-HRR-cookie
 				endof
 
 				\ Pre-shared key: the server accepts the saved session
 				\ (the first and only identity that we offered).
 				0x0029 of
-					hrr if ERR_EXTRA_EXTENSION fail then
+					hrr if ERR_EXTRA_EXTENSION 47 fail-as then
 					addr-tls13_resumed get8 1 = ifnot
 						ERR_EXTRA_EXTENSION fail
 					then
@@ -1041,7 +1060,7 @@ cc: DEBUG-BLOB ( addr len -- ) {
 					2 addr-tls13_resumed set8
 				endof
 
-				ERR_EXTRA_EXTENSION fail
+				dup hrr if 64 else 2 then refuse-ext
 			endcase
 		repeat
 
@@ -1424,6 +1443,8 @@ cc: tls13-client-sign ( -- alg len ) {
 	addr-tls13_creq swap read-blob
 	0 { algos }
 	0 { seen }
+	0 { cert-algos }
+	0 { seen-cert }
 	anchor-dn-start-name-list
 	read16 open-elt
 	begin dup while
@@ -1434,6 +1455,14 @@ cc: tls13-client-sign ( -- alg len ) {
 				-1 >seen
 				read16 open-elt
 				read-list-sign-algos >algos
+				close-elt
+			endof
+			0x0032 of
+				seen-cert if ERR_BAD_HANDSHAKE fail then
+				-1 >seen-cert
+				read16 open-elt
+				dup 2 <= if ERR_BAD_PARAM fail then
+				read-list-sign-algos >cert-algos
 				close-elt
 			endof
 			0x002F of
@@ -1455,7 +1484,9 @@ cc: tls13-client-sign ( -- alg len ) {
 				close-elt
 			endof
 			\ Other extensions are ignored (the type is dropped, and a
-			\ dummy value is left for endcase).
+			\ dummy value is left for endcase), but not one that we know
+			\ and that does not belong here.
+			dup 16 ext-misplaced? if ERR_EXTRA_EXTENSION 47 fail-as then
 			drop read-ignore-16 0
 		endcase
 	repeat
@@ -1463,6 +1494,9 @@ cc: tls13-client-sign ( -- alg len ) {
 	close-elt
 	anchor-dn-end-name-list
 	seen ifnot ERR_BAD_HANDSHAKE 109 fail-as then
+	\ without signature_algorithms_cert the other list is for certificates
+	\ too
+	seen-cert if cert-algos else algos then addr-tls13_peer_cert_algs set32
 
 	\ Keep the algorithms that we can use: ECDSA (bits 12 to 14) and
 	\ RSA-PSS (bits 20 to 22) with a hash function that the engine has.
@@ -1558,13 +1592,6 @@ cc: do-client-sign ( -- sig_len ) {
 	read16 2 = ifnot ERR_BAD_PARAM fail then
 	read16 apply-peer-rsl ;
 
-\ Whether an extension type is one of TLS 1.3 that does not go in
-\ EncryptedExtensions: signature_algorithms, pre_shared_key,
-\ supported_versions, cookie, psk_key_exchange_modes, key_share.
-: misplaced-in-EE? ( type -- bool )
-	{ t }
-	t 13 = t 41 = or t 43 = or t 44 = or t 45 = or t 51 = or ;
-
 \ Read EncryptedExtensions (TLS 1.3). The extensions that the server may
 \ send in answer to ours are processed as in TLS 1.2; the server may also
 \ send its supported groups, which are ignored.
@@ -1601,10 +1628,7 @@ cc: do-client-sign ( -- sig_len ) {
 				read-ALPN-from-server
 			endof
 			0x000A of read-ignore-16 endof
-			\ an extension that we know, in the wrong message, is an
-			\ illegal parameter; any other was not asked for
-			dup misplaced-in-EE? if ERR_EXTRA_EXTENSION 47 fail-as then
-			ERR_EXTRA_EXTENSION fail
+			dup 4 refuse-ext
 		endcase
 	repeat
 	close-elt
@@ -1612,7 +1636,7 @@ cc: do-client-sign ( -- sig_len ) {
 
 \ Read the contents of a TLS 1.3 Certificate message from the server (the
 \ header was read, the length is on the stack): an empty request context,
-\ then a list of certificates, each with extensions that we skip. The chain
+\ then a list of certificates, each with an empty list of extensions. The chain
 \ is validated by the X.509 engine, and its key must be usable for
 \ signatures.
 : read-Certificate13 ( lim -- )
@@ -1631,7 +1655,7 @@ cc: do-client-sign ( -- sig_len ) {
 		repeat
 		close-elt
 		x509-end-cert
-		read16 skip-blob
+		read-cert-extensions
 	repeat
 	close-elt
 	close-elt

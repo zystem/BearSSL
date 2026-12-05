@@ -11246,6 +11246,50 @@ test_TLS13_SESSION(void)
 	sess_run(&o, &saved, &lru, &r);
 	first = saved;
 
+	/* A clock that was set back to before the ticket was made: the age
+	   wraps around to a huge value, and the ticket is not used. */
+	o.offer = 1;
+	o.cnow = 999;
+	o.snow = 1010;
+	o.salt = 20;
+	sess_run(&o, &saved, &lru, &r);
+	H13_CHECK(r.err_c == 0 && r.err_s == 0 && !r.resumed_c && !r.resumed_s,
+		"session: the client's clock went back");
+	saved = first;
+	o.cclock = 0;
+	o.snow = 999;
+	o.salt = 21;
+	sess_run(&o, &saved, &lru, &r);
+	H13_CHECK(r.err_c == 0 && r.err_s == 0 && !r.resumed_c && !r.resumed_s,
+		"session: the server's clock went back");
+
+	/* The counter of seconds wraps around between the ticket and its use:
+	   the age is still right. */
+	br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
+	memset(&saved, 0, sizeof saved);
+	memset(&o, 0, sizeof o);
+	o.cclock = o.sclock = 1;
+	o.cnow = o.snow = 0xFFFFFF00;
+	o.salt = 22;
+	sess_run(&o, &saved, &lru, &r);
+	age_add = saved.ticket_age_add;
+	o.offer = 1;
+	o.cnow = o.snow = 44;
+	o.salt = 23;
+	sess_run(&o, &saved, &lru, &r);
+	H13_CHECK(r.err_c == 0 && r.err_s == 0 && r.resumed_c && r.resumed_s
+		&& r.obf_age == 300u * 1000u + age_add,
+		"session: the clock wraps around");
+
+	br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
+	memset(&saved, 0, sizeof saved);
+	memset(&o, 0, sizeof o);
+	o.cclock = o.sclock = 1;
+	o.cnow = o.snow = 1000;
+	o.salt = 1;
+	sess_run(&o, &saved, &lru, &r);
+	first = saved;
+
 	/* The server's policy changed: full handshake. */
 	saved = first;
 	memset(&o, 0, sizeof o);
@@ -12404,6 +12448,436 @@ test_alerts_ccs(void)
 #undef NEW_PAIR
 }
 
+/*
+ * Open all protected handshake records of a flight (TLS 1.3, AES-128-GCM)
+ * into 'hs'. Unprotected records before them are copied to 'clear'.
+ */
+static size_t
+open_flight(const unsigned char *secret, const unsigned char *flight,
+	size_t flen, unsigned char *hs, size_t hs_max,
+	unsigned char *clear, size_t *clear_len)
+{
+	static unsigned char pt[8192];
+	br_sslrec13_gcm_context in;
+	unsigned char key[16], iv[12], *p;
+	size_t off, len, rlen, n = 0;
+	int type;
+
+	br_tls13_traffic_keys(&br_sha256_vtable, secret, 16, key, iv);
+	br_sslrec13_in_gcm_vtable.init(&in.vtable.in,
+		&br_aes_ct_ctr_vtable, key, 16, &br_ghash_ctmul, iv);
+	*clear_len = 0;
+	for (off = 0; off < flen; off += rlen) {
+		rlen = rec_len(flight + off);
+		if (flight[off] != 23) {
+			memcpy(clear + *clear_len, flight + off, rlen);
+			*clear_len += rlen;
+			continue;
+		}
+		len = rlen - 5;
+		H13_CHECK(len < sizeof pt, "extensions: record size");
+		memcpy(pt, flight + off + 5, len);
+		p = br_sslrec13_in_gcm_vtable.inner.decrypt(
+			(const br_sslrec13_in_class **)(void *)&in.vtable.in,
+			pt, &len, &type);
+		H13_CHECK(p != NULL && type == 22 && n + len <= hs_max,
+			"extensions: the flight opens");
+		memcpy(hs + n, p, len);
+		n += len;
+	}
+	return n;
+}
+
+/* One record with 'len' bytes of handshake messages, the first of its key. */
+static size_t
+seal_flight(const unsigned char *secret, const unsigned char *hs, size_t len,
+	unsigned char *out)
+{
+	static unsigned char buf[8192];
+	br_sslrec13_gcm_context enc;
+	unsigned char key[16], iv[12], *r;
+	size_t rlen = len;
+
+	br_tls13_traffic_keys(&br_sha256_vtable, secret, 16, key, iv);
+	br_sslrec13_out_gcm_vtable.init(&enc.vtable.out,
+		&br_aes_ct_ctr_vtable, key, 16, &br_ghash_ctmul, iv);
+	H13_CHECK(len + 128 < sizeof buf, "extensions: flight size");
+	memcpy(buf + 64, hs, len);
+	r = br_sslrec13_out_gcm_vtable.inner.encrypt(
+		(const br_sslrec13_out_class **)(void *)&enc.vtable.out,
+		22, buf + 64, &rlen);
+	memcpy(out, r, rlen);
+	return rlen;
+}
+
+/*
+ * Add an empty extension of type 'ext' to the message of type 'msg' among
+ * the messages in 'hs': EncryptedExtensions (8), CertificateRequest (13) or
+ * Certificate (11, to its last certificate). Returns the new length.
+ */
+static size_t
+add_extension(unsigned char *hs, size_t len, int msg, unsigned ext)
+{
+	size_t off = 0, mlen, at;
+
+	for (;;) {
+		H13_CHECK(off + 4 <= len, "extensions: message found");
+		mlen = ((size_t)hs[off + 1] << 16)
+			| ((size_t)hs[off + 2] << 8) | hs[off + 3];
+		if (hs[off] == msg) {
+			break;
+		}
+		off += 4 + mlen;
+	}
+	at = off + 4 + mlen;
+	memmove(hs + at + 4, hs + at, len - at);
+	hs[at] = (unsigned char)(ext >> 8);
+	hs[at + 1] = (unsigned char)ext;
+	hs[at + 2] = 0;
+	hs[at + 3] = 0;
+	inc_len(hs + off + 1, 3, 4);
+	if (msg == 8) {
+		inc_len(hs + off + 4, 2, 4);
+	} else if (msg == 13) {
+		inc_len(hs + off + 4 + 1 + hs[off + 4], 2, 4);
+	} else {
+		/* the list of certificates, and the extensions of the last
+		   one, which was empty */
+		inc_len(hs + off + 4 + 1 + hs[off + 4], 3, 4);
+		inc_len(hs + at - 2, 2, 4);
+	}
+	return len + 4;
+}
+
+/* The offset of the length of the list of extensions of a ClientHello. */
+static size_t
+hello_extensions(const unsigned char *m)
+{
+	size_t off = 5 + 4 + 2 + 32;
+
+	off += 1 + m[off];
+	off += 2 + (((size_t)m[off] << 8) | m[off + 1]);
+	off += 1 + m[off];
+	return off;
+}
+
+/*
+ * Extensions in a message where they do not belong (RFC 9846 section 4.3),
+ * signature_algorithms_cert, and the limit of key changes (section 4.7.3).
+ */
+static void
+test_alerts_extensions(void)
+{
+	/* message, extension, error of the receiver */
+	static const struct {
+		int msg;
+		unsigned ext;
+		int err;
+		int alert;
+	} sf[] = {
+		{ 8, 48, BR_ERR_EXTRA_EXTENSION, 47 },
+		{ 8, 21, BR_ERR_EXTRA_EXTENSION, 47 },
+		{ 8, 51, BR_ERR_EXTRA_EXTENSION, 47 },
+		{ 8, 14, BR_ERR_EXTRA_EXTENSION, 110 },
+		{ 8, 0xAAAA, BR_ERR_EXTRA_EXTENSION, 110 },
+		{ 11, 51, BR_ERR_EXTRA_EXTENSION, 47 },
+		{ 11, 5, BR_ERR_EXTRA_EXTENSION, 110 },
+		{ 11, 0xAAAA, BR_ERR_EXTRA_EXTENSION, 110 },
+		{ 13, 51, BR_ERR_EXTRA_EXTENSION, 47 },
+		{ 13, 43, BR_ERR_EXTRA_EXTENSION, 47 },
+		{ 13, 50, BR_ERR_BAD_HANDSHAKE, 50 },
+		/* ignored: the signature then fails over the transcript */
+		{ 13, 5, BR_ERR_BAD_SIGNATURE, 51 },
+		{ 13, 0xAAAA, BR_ERR_BAD_SIGNATURE, 51 }
+	};
+	static const struct {
+		unsigned ext;
+		int alert;
+	} sh[] = {
+		{ 48, 47 }, { 44, 47 }, { 50, 47 }, { 0xAAAA, 110 }
+	}, nst[] = {
+		{ 43, 47 }, { 51, 47 }, { 42, 0 }, { 0xAAAA, 0 }
+	};
+	static unsigned char cachebuf[4096];
+	static unsigned char m[8192], f[8192], g[8192], hs[8192], cl[256];
+	br_ssl_session_cache_lru lru;
+	br_ssl_session_parameters saved;
+	br_ssl_engine_context *ce, *se;
+	sess_opts o;
+	size_t u, n, len, off, xl, flen, glen, hlen, clen;
+	uint32_t algs;
+
+#define NEW_PAIR(s, m)   do { \
+		br_ssl_session_cache_lru_init(&lru, cachebuf, \
+			sizeof cachebuf); \
+		memset(&saved, 0, sizeof saved); \
+		memset(&o, 0, sizeof o); \
+		o.salt = (unsigned char)(s); \
+		o.mtls = (m); \
+		sess_setup(&o, &saved, &lru, &ce, &se); \
+	} while (0)
+
+	/* the flight of the server */
+	for (u = 0; u < sizeof sf / sizeof sf[0]; u ++) {
+		NEW_PAIR(10 + u, 1);
+		len = take_out(ce, m, sizeof m);
+		give(se, m, len);
+		len = take_out(se, f, sizeof f);
+		flen = rec_len(f);
+		give(ce, f, flen);
+		hlen = open_flight(ce->tls13_shs, f + flen, len - flen,
+			hs, sizeof hs - 4, cl, &clen);
+		hlen = add_extension(hs, hlen, sf[u].msg, sf[u].ext);
+		glen = seal_flight(ce->tls13_shs, hs, hlen, g);
+		give(ce, cl, clen);
+		give(ce, g, glen);
+		H13_CHECK(br_ssl_engine_last_error(ce) == sf[u].err,
+			"extensions: the flight of the server");
+		loop_pump(ce, se);
+		H13_CHECK(br_ssl_engine_last_error(se)
+			== BR_ERR_RECV_FATAL_ALERT + sf[u].alert,
+			"extensions: the server is told");
+	}
+
+	/* the Certificate of the client */
+	for (u = 0; u < 2; u ++) {
+		NEW_PAIR(30 + u, 1);
+		len = take_out(ce, m, sizeof m);
+		give(se, m, len);
+		len = take_out(se, f, sizeof f);
+		give(ce, f, len);
+		len = take_out(ce, m, sizeof m);
+		hlen = open_flight(se->tls13_chs, m, len,
+			hs, sizeof hs - 4, cl, &clen);
+		hlen = add_extension(hs, hlen, 11, u == 0 ? 51 : 0xAAAA);
+		glen = seal_flight(se->tls13_chs, hs, hlen, g);
+		give(se, cl, clen);
+		give(se, g, glen);
+		H13_CHECK(br_ssl_engine_last_error(se)
+			== BR_ERR_EXTRA_EXTENSION,
+			"extensions: the certificate of the client");
+		loop_pump(ce, se);
+		H13_CHECK(br_ssl_engine_last_error(ce)
+			== BR_ERR_RECV_FATAL_ALERT + (u == 0 ? 47 : 110),
+			"extensions: the client is told");
+	}
+
+	/* the ServerHello */
+	for (u = 0; u < sizeof sh / sizeof sh[0]; u ++) {
+		NEW_PAIR(40 + u, 0);
+		len = take_out(ce, m, sizeof m);
+		give(se, m, len);
+		take_out(se, f, sizeof f);
+		flen = rec_len(f);
+		memcpy(g, f, flen);
+		g[flen] = (unsigned char)(sh[u].ext >> 8);
+		g[flen + 1] = (unsigned char)sh[u].ext;
+		g[flen + 2] = 0;
+		g[flen + 3] = 0;
+		inc_len(g + 3, 2, 4);
+		inc_len(g + 6, 3, 4);
+		xl = 5 + 4 + 2 + 32;
+		xl += 1 + g[xl] + 2 + 1;
+		inc_len(g + xl, 2, 4);
+		n = alert_exchange(ce, g, flen + 4, m, sizeof m);
+		H13_CHECK(br_ssl_engine_last_error(ce)
+			== BR_ERR_EXTRA_EXTENSION && n == 7 && m[0] == 21
+			&& m[6] == sh[u].alert,
+			"extensions: the ServerHello");
+	}
+
+	/* NewSessionTicket */
+	for (u = 0; u < sizeof nst / sizeof nst[0]; u ++) {
+		unsigned char t[] = {
+			4, 0, 0, 18,
+			0, 0, 1, 0,  0, 0, 0, 0,  0,  0, 1, 0x55,
+			0, 4,  0, 0, 0, 0
+		};
+
+		t[18] = (unsigned char)(nst[u].ext >> 8);
+		t[19] = (unsigned char)nst[u].ext;
+		NEW_PAIR(50 + u, 0);
+		loop_pump(ce, se);
+		inject_record(se, ce, 22, t, sizeof t);
+		H13_CHECK(br_ssl_engine_last_error(ce)
+			== (nst[u].alert ? BR_ERR_EXTRA_EXTENSION : 0),
+			"extensions: NewSessionTicket");
+		if (nst[u].alert) {
+			loop_pump(ce, se);
+			H13_CHECK(br_ssl_engine_last_error(se)
+				== BR_ERR_RECV_FATAL_ALERT + nst[u].alert,
+				"extensions: NewSessionTicket, the server");
+		}
+	}
+
+	/*
+	 * The ClientHello: an extension that does not belong there (k = 0),
+	 * one that nobody knows (1), an empty signature_algorithms_cert (2),
+	 * no signature_algorithms_cert at all (3).
+	 */
+	for (u = 0; u < 4; u ++) {
+		NEW_PAIR(60 + u, 0);
+		len = take_out(ce, m, sizeof m);
+		xl = hello_extensions(m);
+		off = xl + 2;
+		if (u < 2) {
+			m[len] = u == 0 ? 0 : 0xAA;
+			m[len + 1] = u == 0 ? 48 : 0xAA;
+			m[len + 2] = 0;
+			m[len + 3] = 0;
+			inc_len(m + xl, 2, 4);
+			inc_len(m + 6, 3, 4);
+			inc_len(m + 3, 2, 4);
+			len += 4;
+		} else {
+			size_t elen;
+
+			for (;;) {
+				H13_CHECK(off + 4 <= len,
+					"extensions: signature_algorithms_cert");
+				elen = ((size_t)m[off + 2] << 8) | m[off + 3];
+				if (m[off] == 0 && m[off + 1] == 50) {
+					break;
+				}
+				off += 4 + elen;
+			}
+			if (u == 3) {
+				m[off] = 0xAA;
+				m[off + 1] = 0xAA;
+			} else {
+				m[off + 3] = 2;
+				m[off + 4] = 0;
+				m[off + 5] = 0;
+				memmove(m + off + 6, m + off + 4 + elen,
+					len - off - 4 - elen);
+				inc_len(m + xl, 2, 2 - elen);
+				inc_len(m + 6, 3, 2 - elen);
+				inc_len(m + 3, 2, 2 - elen);
+				len -= elen - 2;
+			}
+		}
+		if (u == 0 || u == 2) {
+			n = alert_exchange(se, m, len, f, sizeof f);
+			H13_CHECK(n == 7 && f[0] == 21
+				&& f[6] == (u == 0 ? 47 : 50),
+				"extensions: the ClientHello is refused");
+			continue;
+		}
+		give(se, m, len);
+		H13_CHECK(br_ssl_engine_last_error(se) == 0,
+			"extensions: the ClientHello is accepted");
+		algs = br_ssl_engine_get_tls13_peer_cert_sig_algs(se);
+		/* without the extension, signature_algorithms counts */
+		H13_CHECK((algs & 0x700000) == (u == 3 ? 0x700000u : 0u)
+			&& (algs & 0x7000) == 0x7000 && (algs & 0x70) == 0x70,
+			"extensions: the algorithms for certificates");
+	}
+
+	/* both sides are told what the peer accepts in certificates */
+	NEW_PAIR(70, 1);
+	H13_CHECK(br_ssl_engine_get_tls13_peer_cert_sig_algs(se) == 0,
+		"extensions: nothing before the handshake");
+	loop_pump(ce, se);
+	algs = br_ssl_engine_get_tls13_peer_cert_sig_algs(se);
+	H13_CHECK(br_ssl_engine_last_error(se) == 0
+		&& (algs & 0x700000) == 0 && (algs & 0x7070) == 0x7070,
+		"extensions: the client's list for certificates");
+	algs = br_ssl_engine_get_tls13_peer_cert_sig_algs(ce);
+	H13_CHECK((algs & 0x700000) == 0 && (algs & 0x7070) == 0x7070,
+		"extensions: the server's list for certificates");
+
+	/*
+	 * An empty record of application data: refused before the Finished of
+	 * the peer and in the middle of a message, taken after the handshake.
+	 */
+	NEW_PAIR(90, 0);
+	len = take_out(ce, m, sizeof m);
+	give(se, m, len);
+	{
+		br_sslrec13_gcm_context enc;
+		unsigned char key[16], iv[12], buf[128], *r;
+		size_t rlen = 0;
+
+		br_tls13_traffic_keys(&br_sha256_vtable, se->tls13_chs,
+			16, key, iv);
+		br_sslrec13_out_gcm_vtable.init(&enc.vtable.out,
+			&br_aes_ct_ctr_vtable, key, 16, &br_ghash_ctmul, iv);
+		r = br_sslrec13_out_gcm_vtable.inner.encrypt(
+			(const br_sslrec13_out_class **)(void *)&enc.vtable.out,
+			23, buf + 64, &rlen);
+		give(se, r, rlen);
+		H13_CHECK(br_ssl_engine_last_error(se) == BR_ERR_UNEXPECTED,
+			"extensions: no empty data during the handshake");
+	}
+	NEW_PAIR(93, 0);
+	{
+		static const unsigned char empty[] = { 23, 3, 3, 0, 0 };
+
+		give(se, empty, sizeof empty);
+		H13_CHECK(br_ssl_engine_last_error(se) == BR_ERR_UNEXPECTED,
+			"extensions: no empty data before the ClientHello");
+	}
+	for (u = 0; u < 2; u ++) {
+		static const unsigned char ku[] = { 24, 0, 0, 1, 0 };
+
+		NEW_PAIR(91 + u, 0);
+		loop_pump(ce, se);
+		if (u == 1) {
+			inject_record(ce, se, 22, ku, 2);
+		}
+		inject_record(ce, se, 23, "", 0);
+		H13_CHECK(br_ssl_engine_last_error(se)
+			== (u == 0 ? 0 : BR_ERR_UNEXPECTED),
+			"extensions: empty data after the handshake");
+	}
+
+	/*
+	 * The limit of key changes: a request of the peer is answered once
+	 * more just below it and ignored at it; the engine sends no change
+	 * of its own at it.
+	 */
+	for (u = 0; u < 2; u ++) {
+		static const unsigned char ku_req[] = { 24, 0, 0, 1, 1 };
+		uint64_t max = (((uint64_t)1) << 48) - 1;
+
+		NEW_PAIR(80 + u, 0);
+		loop_pump(ce, se);
+		take_out(se, f, sizeof f);
+		se->tls13_ku_epoch = max - (u == 0 ? 1 : 0);
+		inject_record(ce, se, 22, ku_req, sizeof ku_req);
+		n = take_out(se, f, sizeof f);
+		H13_CHECK(br_ssl_engine_last_error(se) == 0
+			&& (n != 0) == (u == 0) && se->tls13_ku_epoch == max,
+			"extensions: the limit of key changes");
+	}
+	NEW_PAIR(82, 0);
+	loop_pump(ce, se);
+	take_out(se, f, sizeof f);
+	se->tls13_ku_epoch = (((uint64_t)1) << 48) - 1;
+	se->tls13_ku_soft = 1;
+	for (u = 0; u < 3; u ++) {
+		unsigned char *b;
+		size_t bl;
+
+		b = br_ssl_engine_sendapp_buf(se, &bl);
+		H13_CHECK(b != NULL && bl >= 4, "extensions: room to send");
+		memcpy(b, "data", 4);
+		br_ssl_engine_sendapp_ack(se, 4);
+		br_ssl_engine_flush(se, 0);
+		bl = take_out(se, f, sizeof f);
+		H13_CHECK(bl == rec_len(f), "extensions: one record only");
+		give(ce, f, bl);
+		b = br_ssl_engine_recvapp_buf(ce, &bl);
+		H13_CHECK(b != NULL && bl == 4, "extensions: data arrives");
+		br_ssl_engine_recvapp_ack(ce, bl);
+	}
+	H13_CHECK(br_ssl_engine_last_error(se) == 0
+		&& se->tls13_out_count >= 3
+		&& se->tls13_ku_epoch == (((uint64_t)1) << 48) - 1,
+		"extensions: no key change at the limit");
+#undef NEW_PAIR
+}
+
 static void
 test_TLS13_ALERTS(void)
 {
@@ -12511,6 +12985,7 @@ test_TLS13_ALERTS(void)
 	test_alerts_post_handshake();
 	test_alerts_rfc9846();
 	test_alerts_ccs();
+	test_alerts_extensions();
 	printf("done.\n");
 	fflush(stdout);
 }

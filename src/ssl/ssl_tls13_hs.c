@@ -360,6 +360,9 @@ br_ssl_engine_tls13_switch(br_ssl_engine_context *cc, int for_input, int app)
 	 * records for a server, the outgoing records for a client.
 	 */
 	from_client = for_input ? cc->tls13_server : !cc->tls13_server;
+	if (for_input) {
+		cc->tls13_in_app = (unsigned char)(app != 0);
+	}
 	if (from_client) {
 		secret = app ? cc->tls13_cap : cc->tls13_chs;
 	} else {
@@ -486,6 +489,12 @@ br_ssl_engine_tls13_key_update(br_ssl_engine_context *cc, int for_input)
 	dig = suite_hash(cc, &hash_id);
 	if (dig == NULL) {
 		return 0;
+	}
+	if (!for_input) {
+		if (cc->tls13_ku_epoch >= BR_TLS13_MAX_KEY_UPDATES) {
+			return 0;
+		}
+		cc->tls13_ku_epoch ++;
 	}
 	secret = (for_input ? cc->tls13_server : !cc->tls13_server)
 		? cc->tls13_cap : cc->tls13_sap;
