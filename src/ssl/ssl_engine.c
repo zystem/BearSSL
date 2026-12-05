@@ -890,6 +890,18 @@ recvrec_ack(br_ssl_engine_context *rc, size_t len)
 		 * going on, e.g. interaction with a human user.
 		 */
 		if (rlen == 0) {
+			/*
+			 * With TLS 1.3 an empty record of application data
+			 * without protection is not taken: it would sit
+			 * inside a handshake (RFC 8446, section 5.1).
+			 */
+			if (rc->tls13_alerts && !rc->incrypt
+				&& rc->record_type_in
+				== BR_SSL_APPLICATION_DATA)
+			{
+				br_ssl_engine_fail(rc, BR_ERR_UNEXPECTED);
+				return;
+			}
 			make_ready_in(rc);
 		} else {
 			rc->ixa = rc->ixb = 5;
@@ -953,11 +965,15 @@ recvrec_ack(br_ssl_engine_context *rc, size_t len)
 	if (rc->ixa == rc->ixb) {
 		/*
 		 * In TLS 1.3 a Handshake or Alert record with no content is
-		 * an error (RFC 8446, section 5.4); an empty application
-		 * data record is allowed.
+		 * an error (RFC 8446, section 5.4). An empty application
+		 * data record is allowed, but not before the Finished of the
+		 * peer (the incoming keys are then those of the handshake)
+		 * and not in the middle of a message (section 5.1).
 		 */
 		if (rc->tls13_in && (rc->record_type_in == 21
-			|| rc->record_type_in == 22))
+			|| rc->record_type_in == 22
+			|| (rc->record_type_in == BR_SSL_APPLICATION_DATA
+			&& (!rc->tls13_in_app || rc->tls13_post_hs))))
 		{
 			br_ssl_engine_fail(rc, BR_ERR_UNEXPECTED);
 			return;
@@ -1597,6 +1613,8 @@ br_ssl_engine_hs_reset(br_ssl_engine_context *cc,
 	cc->alert = 0;
 	cc->tls13_alerts = (cc->version_max >= BR_TLS13);
 	cc->tls13_alert = 0;
+	cc->tls13_ku_epoch = 0;
+	cc->tls13_peer_cert_algs = 0;
 	jump_handshake(cc, 0);
 }
 

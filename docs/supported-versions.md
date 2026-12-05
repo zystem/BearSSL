@@ -1,12 +1,12 @@
 # Supported versions and features
 
-*Kind: reference.* State on 2026-11-20 (commit of the `tls13-docs` branch, based on `master` 0d4e1a7).
+*Kind: reference.* State on 2026-12-05.
 
 ## Protocol versions
 
 | Version | Client | Server | Notes |
 |---|---|---|---|
-| TLS 1.2 | yes | yes | as upstream; the default |
+| TLS 1.2 | yes | yes | as upstream; the default and the minimum of the profile functions |
 | TLS 1.0, 1.1 | if asked for | if asked for | deprecated (RFC 8996). The profile functions do not allow them (upstream's full profiles do); `br_ssl_engine_set_versions()` does. `brssl` too: it needs `-vmin TLS-1.0` or `TLS-1.1` |
 | TLS 1.3 (RFC 8446; [not all of RFC 9846](rfc9846.md)) | yes | yes | off until the program asks for it |
 | SSL 3.0 and older | no | no | as upstream |
@@ -23,7 +23,8 @@
 | Client authentication (mutual TLS) during the handshake | yes |
 | Post-handshake client authentication | no |
 | ALPN, SNI, `record_size_limit` (RFC 8449), maximum fragment length | yes |
-| KeyUpdate | the peer's KeyUpdate is applied and answered; the engine starts one before the limit of the cipher for one key (2^24 records with AES-GCM) |
+| `signature_algorithms_cert` | sent and read; the program can ask for the peer's list, the engine does not use it to choose a chain |
+| KeyUpdate | the peer's KeyUpdate is applied and answered; the engine starts one before the limit of the cipher for one key (2^24 records with AES-GCM), at most 2^48-1 in a connection |
 | Session resumption with tickets and `psk_dhe_ke` | yes, tickets are identifiers in the server's session cache (no stateless tickets). A session is resumed only under the same policy identifier, and, if the server asks for client certificates, only if the client used one. With a clock a ticket lives at most 7 days (`br_ssl_engine_set_tls13_time()`); without one it does not expire by itself |
 | `psk_ke` only, external PSK | no |
 | 0-RTT (early data) | no |
@@ -37,7 +38,13 @@ OpenSSL 3.0.13, GnuTLS (`gnutls-cli`, `gnutls-serv`), Go 1.24 `crypto/tls`, grpc
 
 ## Platforms
 
-Built and run on Linux x86-64 with gcc 13 and clang 18. Not run on other platforms in this fork; upstream's portability remains the goal (the new code uses fixed-size buffers, no heap, no OS calls), but that is not tested here. Not run: 32-bit builds, big-endian, Windows, ARM, bare-metal.
+| Platform | What runs there |
+|---|---|
+| Linux x86-64, gcc and clang | everything: unit tests, sanitizers, interop, tlsfuzzer, fuzzing |
+| Linux aarch64, macOS on Apple silicon, x86 32 bit | build and unit tests (CI job `portability`) |
+| s390x (big-endian, in an emulator) | build and a part of the unit tests (the same job) |
+
+Not run: Windows, 32-bit ARM, bare metal and other microcontrollers. The new code uses fixed-size buffers, no heap and no OS calls.
 
 ## Releases of this fork
 

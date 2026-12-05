@@ -141,7 +141,7 @@ jobs:
             LDFLAGS="-fsanitize=address,undefined" LDDLLFLAGS="-shared -fsanitize=address,undefined"
       - name: Unit tests
         env:
-          ASAN_OPTIONS: detect_leaks=0
+          ASAN_OPTIONS: detect_leaks=1
         run: |
           build/testcrypto all
           build/testx509

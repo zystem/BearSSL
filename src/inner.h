@@ -41,6 +41,12 @@
 #endif
 
 /*
+ * The most KeyUpdate messages that a TLS 1.3 engine sends in one connection
+ * (RFC 9846, section 4.7.3: the epoch does not pass 2^48-1).
+ */
+#define BR_TLS13_MAX_KEY_UPDATES   (((uint64_t)1 << 48) - 1)
+
+/*
  * Maximum size for a RSA modulus (in bits). Allocated stack buffers
  * depend on that size, so this value should be kept small. Currently,
  * 2048-bit RSA keys offer adequate security, and should still do so for

@@ -151,9 +151,13 @@ All 16 workers ran their full time; no line of a sanitizer error is in their log
 
 Program: `test/bench_handshake.c`. Not measured: RSA keys, other machines, record throughput, memory use other than the context.
 
+## RFC 9846 requirements, empty records, leak detection (2026-12-05)
+
+Linux x86-64, gcc 13 and clang 18, the code of the pull request that adds this section, before its merge: the build with `-W -Wall -Werror`; `testcrypto all` and `testx509`, also under AddressSanitizer + UndefinedBehaviorSanitizer with leak detection **on** (gcc, alignment check off; `vm.mmap_rnd_bits` checked first); `interop_openssl13.sh` and `interop_server13.sh` (46 cases), also with that sanitizer build of `brssl` (no report); `tlsfuzzer/run.sh` (ok); all 57 tlsfuzzer scripts, 2168 probes passed and 759 failed; both fuzz targets for 5 minutes with 4 workers each, with leak detection (no artifact). Not run: a long fuzz run of this code; `test/ct_check.sh`.
+
 ## Not run
 
-`tlsfuzzer` against the client and conformance suites other than `tlsfuzzer`; non-OpenSSL HelloRetryRequest cookie; servers other than OpenSSL, GnuTLS, Go and grpc-go; timing-leak measurements; platforms other than Linux x86-64; builds with the alignment sanitizer; a byte-for-byte replay of the server side of RFC 8448 (the signature salt and the server random are random, so only the client side can be replayed).
+`tlsfuzzer` against the client and conformance suites other than `tlsfuzzer`; non-OpenSSL HelloRetryRequest cookie; fuzzing of the TLS 1.2 handshake beyond its unprotected messages; servers other than OpenSSL, GnuTLS, Go and grpc-go; timing-leak measurements; interop on platforms other than Linux x86-64; builds with the alignment sanitizer; a byte-for-byte replay of the server side of RFC 8448 (the signature salt and the server random are random, so only the client side can be replayed).
 
 ## Documentation checks
 

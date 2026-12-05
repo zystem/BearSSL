@@ -4,6 +4,19 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Changed (2026-12-05): the rest of the requirements of RFC 9846 ([docs/rfc9846.md](docs/rfc9846.md))
+- TLS 1.3: an extension of the RFC in a message where it does not belong is `illegal_parameter` in every message, one that was not asked for `unsupported_extension`. Extensions in the entries of a Certificate message were skipped before; they are now refused (neither role asks for any). A NewSessionTicket or CertificateRequest with a known extension that does not belong there is refused.
+- `signature_algorithms_cert` is sent and read in both roles; new `br_ssl_engine_get_tls13_peer_cert_sig_algs()`. The ClientHello and the CertificateRequest are longer.
+- At most 2^48-1 KeyUpdate messages are sent in a connection.
+- An empty record of application data inside a handshake is refused (`unexpected_message`); it was dropped.
+- Needs a rebuild of dependent code: `br_ssl_engine_context` has new fields.
+
+### Tests (2026-12-05)
+- Leak detection is on in the sanitizer job of CI and in the fuzz runs (both had `detect_leaks=0`).
+- `test/fuzz/run.sh` failed to notice a fuzzer that did not start (it reported no artifact and exit 0, for example with an absolute work directory). It now fails unless every job ran to its end. Earlier recorded runs state their run counts and are not affected.
+- The fuzz targets have TLS 1.2 seeds and a configuration for a TLS 1.2 engine.
+- Clocks that are set back or wrap around (resumption); tlsfuzzer `zero-length-data` is in the gate.
+
 ### Fixed (2026-11-28, found with tlsfuzzer: [docs/conformance.md](docs/conformance.md))
 - TLS 1.3: a ChangeCipherSpec after the peer's handshake, or a protected one, is refused (`unexpected_message`); it was ignored.
 - TLS 1.3: the version of an unprotected record is ignored. A peer that sent ChangeCipherSpec right after its ClientHello, with the version of that record, was refused with `protocol_version`.

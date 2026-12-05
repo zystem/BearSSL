@@ -245,6 +245,24 @@ feed(br_ssl_engine_context *eng, const unsigned char *data, size_t len)
 static const uint16_t SUITES1[] = { 0x1301 }, SUITES2[] = { 0x1302 },
 	SUITES3[] = { 0x1303 };
 static const char *PROTOS[] = { "h2", "http/1.1" };
+/* TLS 1.2 */
+static const uint16_t SUITES4[] = {
+	BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+}, SUITES5[] = {
+	BR_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+};
+
+/* The bytes before the first ChangeCipherSpec record. */
+static size_t
+unprotected_len(const stream *s)
+{
+	size_t off = 0;
+
+	while (off + 5 <= s->len && s->buf[off] != 20) {
+		off += 5 + br_dec16be(s->buf + off + 3);
+	}
+	return off < s->len ? off : s->len;
+}
 
 static br_ssl_client_context cc;
 static br_ssl_server_context sc;
@@ -260,6 +278,7 @@ static void
 run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 	int resume)
 {
+	int tls12 = suites[0] >> 8 != 0x13;
 	br_ssl_engine_context *ce = &cc.eng, *se = &sc.eng;
 	stream toclient = { NULL, 0 }, toserver = { NULL, 0 };
 	decryptor dcl, dsv;
@@ -277,8 +296,8 @@ run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 	br_x509_knownkey_init_ec(&ckk, &ta[0].pkey.key.ec, BR_KEYTYPE_SIGN);
 	br_x509_knownkey_init_ec(&skk, &ta[0].pkey.key.ec, BR_KEYTYPE_SIGN);
 	br_ssl_engine_set_x509(ce, &ckk.vtable);
-	br_ssl_engine_set_versions(ce, BR_TLS12, BR_TLS13);
-	br_ssl_engine_set_versions(se, BR_TLS12, BR_TLS13);
+	br_ssl_engine_set_versions(ce, BR_TLS12, tls12 ? BR_TLS12 : BR_TLS13);
+	br_ssl_engine_set_versions(se, BR_TLS12, tls12 ? BR_TLS12 : BR_TLS13);
 	br_ssl_engine_set_suites(ce, suites, 1);
 	br_ssl_engine_set_suites(se, suites, 1);
 	br_ssl_engine_set_protocol_names(ce, PROTOS, 2);
@@ -400,8 +419,8 @@ run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 			br_ssl_engine_last_error(ce), br_ssl_engine_last_error(se));
 		exit(1);
 	}
-	if (ce->session.version != BR_TLS13) {
-		fprintf(stderr, "not TLS 1.3\n");
+	if (ce->session.version != (tls12 ? BR_TLS12 : BR_TLS13)) {
+		fprintf(stderr, "%s %d: not the version asked for\n", dir, num);
 		exit(1);
 	}
 	if (resume && (ce->tls13_resumed != 2 || se->tls13_resumed != 2)) {
@@ -413,7 +432,7 @@ run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 	for (u = 0; u < 2; u ++) {
 		stream *s = u ? &toserver : &toclient;
 		unsigned char cfg = (unsigned char)(0x01 | (mtls ? 0x02 : 0)
-			| (resume ? 0x40 : 0));
+			| (resume ? 0x40 : 0) | (tls12 ? 0x08 : 0));
 
 		snprintf(name, sizeof name, "%s/%s/seed-%d%s%s%s", dir,
 			u ? "server" : "client", num, mtls ? "-mtls" : "",
@@ -424,7 +443,7 @@ run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 			exit(1);
 		}
 		fwrite(&cfg, 1, 1, f);
-		fwrite(s->buf, 1, s->len, f);
+		fwrite(s->buf, 1, tls12 ? unprotected_len(s) : s->len, f);
 		fclose(f);
 	}
 }
@@ -475,6 +494,10 @@ main(int argc, char **argv)
 				}
 			}
 		}
+	}
+	for (m = 0; m < 2; m ++) {
+		run(argv[1], 4, SUITES4, m, 0, 0);
+		run(argv[1], 5, SUITES5, m, 0, 0);
 	}
 	return 0;
 }

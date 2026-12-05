@@ -1157,6 +1157,10 @@ typedef struct {
 	uint64_t tls13_ku_soft;
 	uint64_t tls13_ku_hard;
 	uint64_t tls13_ku_every;
+	/* KeyUpdate messages sent in this connection (RFC 9846, 4.7.3). */
+	uint64_t tls13_ku_epoch;
+	/* See br_ssl_engine_get_tls13_peer_cert_sig_algs(). */
+	uint32_t tls13_peer_cert_algs;
 
 	/* Request context of a TLS 1.3 CertificateRequest (to be echoed). */
 	unsigned char tls13_server;
@@ -1180,6 +1184,9 @@ typedef struct {
 	 */
 	unsigned char tls13_post_hs;
 	unsigned char tls13_neg;
+	unsigned char tls13_chx;
+	/* non-zero when the incoming records have application keys */
+	unsigned char tls13_in_app;
 	unsigned char tls13_creq_len;
 	unsigned char tls13_creq[255];
 
@@ -2226,6 +2233,28 @@ br_ssl_engine_set_tls13_key_update_interval(br_ssl_engine_context *cc,
 	uint64_t records)
 {
 	cc->tls13_ku_every = records;
+}
+
+/**
+ * \brief Get the signature algorithms that the TLS 1.3 peer accepts in
+ * certificates.
+ *
+ * A server gets them from the ClientHello, a client from the
+ * CertificateRequest: the list of `signature_algorithms_cert`, or that of
+ * `signature_algorithms` when the peer sent no such extension (RFC 9846
+ * section 4.3.3). Bit `h` stands for RSA with PKCS#1 v1.5, bit `8 + h` for
+ * ECDSA and bit `16 + h` for RSA-PSS with the hash of identifier `h`
+ * (4 = SHA-256, 5 = SHA-384, 6 = SHA-512). A program with several chains
+ * can use it in its policy or client certificate handler; the engine does
+ * not check the chain against it.
+ *
+ * \param cc   engine context.
+ * \return  the bit mask, or 0 outside of TLS 1.3 and before the message.
+ */
+static inline uint32_t
+br_ssl_engine_get_tls13_peer_cert_sig_algs(const br_ssl_engine_context *cc)
+{
+	return cc->tls13_peer_cert_algs;
 }
 
 /**
