@@ -136,6 +136,15 @@ This run does not cover the changes to ChangeCipherSpec, record versions and the
 
 All 16 workers ran their full time; no line of a sanitizer error is in their logs.
 
+**The 24 hour run of commit `a100900`** (read on 2026-12-07), `master` after the pull request that added the checks of RFC 9846 (placement of extensions, `signature_algorithms_cert`, the limit on key updates, empty `application_data` inside a handshake): 192.168.100.4, `test/fuzz/run.sh` of that commit, both targets at the same time, 8 workers each, `nice 19`, 86 400 s each, binaries built with clang 18 on the workstation and copied, from 2026-12-05 14:43 to 12-06 14:44 (+02:00). It began with 21 new seeds per target (those of TLS 1.2 included) and the corpus of the run before it. It is the first long run with leak detection **on** (`detect_leaks=1`) and the first with seeds of the TLS 1.2 handshake.
+
+| Target | Runs, all workers | Per worker | Corpus at the end | Coverage (`cov` / `ft`, last line of worker 0) | Artifacts |
+|---|---|---|---|---|---|
+| client | 93 285 430 | 11 134 008 to 12 460 074 | 26 098 | 1389 / 4457 | **none** |
+| server | 91 863 807 | 7 487 389 to 13 408 398 | 32 320 | 1452 / 4626 | **none** |
+
+The summary of `run.sh` (`run.out`) says for each target: 0 artifacts and 8 of 8 jobs finished. All 16 workers ran their full time (86 401 s); no line of a sanitizer error or of LeakSanitizer is in their logs. Not recorded: the exit status of `run.sh` itself. The server's slowest worker made 7.5 million runs and the fastest 13.4 million; the cause was not looked for. The sums are made of the "Done ... runs" line of each worker.
+
 ## Size and speed (2026-11-20, one machine)
 
 | | upstream `7bea48e` | this fork |
@@ -154,6 +163,50 @@ Program: `test/bench_handshake.c`. Not measured: RSA keys, other machines, recor
 ## RFC 9846 requirements, empty records, leak detection (2026-12-05)
 
 Linux x86-64, gcc 13 and clang 18, the code of the pull request that adds this section, before its merge: the build with `-W -Wall -Werror`; `testcrypto all` and `testx509`, also under AddressSanitizer + UndefinedBehaviorSanitizer with leak detection **on** (gcc, alignment check off; `vm.mmap_rnd_bits` checked first); `interop_openssl13.sh` and `interop_server13.sh` (46 cases), also with that sanitizer build of `brssl` (no report); `tlsfuzzer/run.sh` (ok); all 57 tlsfuzzer scripts, 2168 probes passed and 759 failed; both fuzz targets for 5 minutes with 4 workers each, with leak detection (no artifact). Not run: a long fuzz run of this code; `test/ct_check.sh`.
+
+## nim-grpc on the fork: size, memory, handshake time (2026-11-28)
+
+Measured on 2026-11-28 on one machine: 13th Gen Intel Core i9-13900HX, Linux 6.8, gcc 13.3, Nim 2.4.0, `-d:release`, a desktop with other programs running (load average 3 to 7), nghttp2 linked statically. The fork's code is `master` `0302fe3`; it was **not repeated** on later commits.
+
+| Name | nim-grpc | BearSSL |
+|---|---|---|
+| now | `origin/main` `a147b7f` (0.9.0) | nim-bearssl 0.3.1 as installed (upstream, TLS 1.2) |
+| fork, 1.2 | the same | the same package with `src/` and `inc/` of the fork and `contrib/nim/nim-bearssl-tls13-sources.patch` |
+| fork, 1.3 | the same plus `contrib/nim/nim-grpc-gtls-tls13.patch`, one hunk ported by hand | as "fork, 1.2" |
+
+Replacing `src/` also drops the changes that nim-bearssl makes to upstream's C files (`csources.patch`).
+
+**Size of the executable** (`tools/hsbench.nim`, client and server, stripped): as nim-grpc builds it 1 064 344 B now and 1 097 112 B with the fork (32 768 B, 3.1 % more; the same for 1.2 and 1.3); with `-ffunction-sections -Wl,--gc-sections` 687 384 B and 724 248 B (36 864 B, 5.4 % more).
+
+**Memory**, resident per pair of established connections (client and server in one process), 2000 pairs, the same in three runs; one side is about half:
+
+| | now | fork, 1.2 | fork, 1.3 |
+|---|---|---|---|
+| after the handshake | 70.4 KiB | 73.7 KiB | 73.7 KiB |
+| after 16 000 bytes each way | 80.5 KiB | 85.5 KiB | 85.5 KiB |
+
+Structures, in bytes: client context 3720 to 6312, server context 4128 to 6720, `br_ssl_session_parameters` 86 to 652; the I/O buffer (33 178) is unchanged.
+
+**Time of a handshake**, client and server together, in memory (no sockets, no HTTP/2, no threads), pinned to one core. Each figure is the median of 7 runs, each the median of 300 handshakes; in brackets the lowest and highest run; microseconds. Negotiated: TLS 1.2 `0xC02B` or `0xC02F` (ECDHE, AES-128-GCM), TLS 1.3 `0x1301`. All resumed rows resumed 300 of 300, all full rows none.
+
+| Case | now | fork, 1.2 | fork, 1.3 |
+|---|---|---|---|
+| EC P-256, full | 1026 (967-1162) | 1025 (993-1153) | 935 (906-1000) |
+| EC P-256, resumed | 96 (88-115) | 106 (100-116) | 390 (366-533) |
+| EC, mutual, full | 1640 (1532-1839) | 1604 (1555-1736) | 1475 (1426-1626) |
+| EC, mutual, resumed | 98 (91-118) | 105 (98-119) | 407 (375-438) |
+| RSA-2048, full | 1938 (1905-2423) | 1960 (1875-2119) | 1931 (1784-2040) |
+| RSA, resumed | 101 (90-130) | 106 (100-136) | 392 (358-459) |
+| RSA, mutual, full | 2571 (2435-2960) | 2608 (2393-2809) | 2510 (2266-2672) |
+| RSA, mutual, resumed | 96 (92-107) | 108 (103-131) | 412 (356-447) |
+
+- Full handshakes: no difference that stands out of the spread.
+- Resumption with TLS 1.3 costs about 4 times that of TLS 1.2 (about 0.3 ms more for both ends). Expected: the fork resumes only with a new ECDHE exchange (`psk_dhe_ke`), which gives forward secrecy; resumption in TLS 1.2 has no public-key work.
+- The ten or so microseconds more of "fork, 1.2" in the resumed rows are within or near the spread; the cause was not looked for.
+
+**Tests of nim-grpc** (`tests/ttls.nim` only, the other test programs were not run): 54 pass with "now", 54 with "fork, 1.2", 51 with "fork, 1.3" and 3 fail. The three are a server certificate that must be refused (unknown CA, wrong name, wrong address): it **is refused**, but the caller gets "connection closed by peer" instead of the reason. In memory the client does record "certificate not signed by a trusted CA" and sends the alert `unknown_ca`; with TLS 1.2 it sends no alert. Probable cause, not confirmed: the adapter of nim-grpc reads the closed socket before it looks at the engine's error. Resumption, mutual too, passes.
+
+Not measured: software AES against hardware AES; throughput; latency over a network, with HTTP/2 and a gRPC call; other CPUs; peak memory under concurrent handshakes; ChaCha20-Poly1305.
 
 ## Not run
 
