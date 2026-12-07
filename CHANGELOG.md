@@ -4,6 +4,11 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-07): every check of UndefinedBehaviorSanitizer is on
+- The CI job `sanitizers` no longer turns off the alignment check (gcc), and builds and runs the unit tests a second time with clang and `-fsanitize=function` (a call through a pointer to another function type). The fuzz build (`test/fuzz/build.sh`) no longer turns off the alignment and function-type checks. Both were off because of the faults mended in the change before.
+- `test/fuzz/run.sh` fails when a seed directory is empty; it started the fuzzers from nothing and passed (seen when the seed generator could not link).
+- **Run on 2026-12-07** (Linux x86-64, gcc 13.3, clang 18, `vm.mmap_rnd_bits` checked first): the two builds and the unit tests of the job as written: exit 0, no report; the seeds, the fuzz build and both targets for 3 minutes with 4 workers each: no artifact, no sanitizer line in the logs. **Not run:** a long fuzz run with these checks.
+
 ### Changed (2026-12-07): 3DES is out of the default profiles
 - `br_ssl_client_init_full()`, `br_ssl_server_init_full_rsa()` and `br_ssl_server_init_full_ec()` no longer list the `*_WITH_3DES_EDE_CBC_SHA` suites and no longer install the DES code (64-bit blocks, Sweet32, CVE-2016-2183; upstream's full profiles have them, at the end of the list). A peer that offers nothing else is refused with a `handshake_failure` alert. A program that needs 3DES adds the suites with `br_ssl_engine_set_suites()` and calls `br_ssl_engine_set_default_des_cbc()` after the profile function ([docs/upgrading.md](docs/upgrading.md)). The DES code stays in the library.
 - `brssl client`, `server` and `twrch` use the 3DES suites only when `-cs` names them.

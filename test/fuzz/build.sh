@@ -1,9 +1,7 @@
 #!/bin/sh
 # Build the fuzzing targets with clang and libFuzzer (AddressSanitizer and
-# UndefinedBehaviorSanitizer, which aborts on a finding; the alignment check
-# is off because BearSSL does some unaligned reads on purpose on x86, and the
-# function-type check is off because the vtables of BearSSL are filled with
-# casts of function pointers by design). Usage, from the root of the
+# UndefinedBehaviorSanitizer with all its checks, alignment and function type
+# included, which aborts on a finding). Usage, from the root of the
 # repository:
 #   sh test/fuzz/build.sh [outdir]
 # Produces outdir/fuzz_client and outdir/fuzz_server (default: build-fuzz).
@@ -15,7 +13,7 @@ if [ -z "$CC" ]; then
 fi
 mkdir -p "$OUT/obj"
 export CC OUT
-FL="-g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined,fuzzer-no-link -fno-sanitize=alignment,function -fno-sanitize-recover=undefined -DBR_TLS13_FUZZ -Isrc -Iinc"
+FL="-g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=undefined -DBR_TLS13_FUZZ -Isrc -Iinc"
 export FL
 find src -name '*.c' | xargs -P 16 -I{} sh -c '
 	f={}

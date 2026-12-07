@@ -15,6 +15,11 @@ BUILD=${BUILD:-build-fuzz}
 export ASAN_OPTIONS=detect_leaks=1
 SEEDS=${SEEDS:-build/seeds}
 [ -d "$SEEDS/client" ] || sh test/fuzz/mkseeds.sh "$SEEDS" || exit 2
+# an empty seed directory (a seed generator that failed half way) would
+# start the fuzzers from nothing and still pass
+for t in client server; do
+	[ -n "$(ls "$SEEDS/$t" 2>/dev/null)" ] || { echo "no seeds in $SEEDS/$t"; exit 2; }
+done
 # the fuzzers run in their log directories: the paths must be absolute
 abs() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 W=$(abs "$WORK")
