@@ -600,12 +600,14 @@ do_twrch(int argc, char *argv[])
 		}
 	}
 	if (suites == NULL) {
+		/* 3DES only when named with -cs */
 		num_suites = 0;
 
 		for (u = 0; cipher_suites[u].name; u ++) {
 			if ((cipher_suites[u].req & REQ_TLS13) == 0
 				&& ((cipher_suites[u].req & REQ_TLS12) == 0
-				|| vmax >= BR_TLS12))
+				|| vmax >= BR_TLS12)
+				&& (cipher_suites[u].req & REQ_3DESCBC) == 0)
 			{
 				num_suites ++;
 			}
@@ -615,7 +617,8 @@ do_twrch(int argc, char *argv[])
 		for (u = 0; cipher_suites[u].name; u ++) {
 			if ((cipher_suites[u].req & REQ_TLS13) == 0
 				&& ((cipher_suites[u].req & REQ_TLS12) == 0
-				|| vmax >= BR_TLS12))
+				|| vmax >= BR_TLS12)
+				&& (cipher_suites[u].req & REQ_3DESCBC) == 0)
 			{
 				suites[num_suites ++] = cipher_suites[u];
 			}

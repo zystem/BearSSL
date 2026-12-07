@@ -10,6 +10,7 @@
 | TLS 1.0, 1.1 | if asked for | if asked for | deprecated (RFC 8996). The profile functions do not allow them (upstream's full profiles do); `br_ssl_engine_set_versions()` does. `brssl` too: it needs `-vmin TLS-1.0` or `TLS-1.1` |
 | TLS 1.3 (RFC 8446; [not all of RFC 9846](rfc9846.md)) | yes | yes | off until the program asks for it |
 | SSL 3.0 and older | no | no | as upstream |
+| 3DES suites (`*_WITH_3DES_EDE_CBC_SHA`, TLS 1.2 and older) | if asked for | if asked for | 64-bit blocks (Sweet32, CVE-2016-2183). Not in the profile functions since 2026-12-07 (upstream's full profiles have them); a program adds them with `br_ssl_engine_set_suites()` and `br_ssl_engine_set_default_des_cbc()`. `brssl` uses them only when `-cs` names them |
 
 ## TLS 1.3 features
 

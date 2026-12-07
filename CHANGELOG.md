@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Changed (2026-12-07): 3DES is out of the default profiles
+- `br_ssl_client_init_full()`, `br_ssl_server_init_full_rsa()` and `br_ssl_server_init_full_ec()` no longer list the `*_WITH_3DES_EDE_CBC_SHA` suites and no longer install the DES code (64-bit blocks, Sweet32, CVE-2016-2183; upstream's full profiles have them, at the end of the list). A peer that offers nothing else is refused with a `handshake_failure` alert. A program that needs 3DES adds the suites with `br_ssl_engine_set_suites()` and calls `br_ssl_engine_set_default_des_cbc()` after the profile function ([docs/upgrading.md](docs/upgrading.md)). The DES code stays in the library.
+- `brssl client`, `server` and `twrch` use the 3DES suites only when `-cs` names them.
+- A test (`testcrypto TLS13_ALERTS`) checks that the three profiles have no 3DES suite and no DES code; it fails when the DES code is put back in the client profile (tried).
+- Run on 2026-12-07: `brssl` client and server with `-cs RSA_WITH_3DES_EDE_CBC_SHA` on both sides connect with that suite; a default client against a server that names only 3DES gets `handshake_failure` (alert 40), and so does a 3DES-only client against a default server; default against default chooses `ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256`. The build with `-W -Wall -Werror` (gcc, clang), `testcrypto all`, `testx509`, `interop_server13.sh` (46 cases), `interop_openssl13.sh`, the same under the sanitizers (gcc; clang with `-fsanitize=function`; `cfi-icall`), `make T0`, `docs_check.py`, `style_check.sh` and `tlsfuzzer/run.sh`: all passed (Linux x86-64, gcc 13.3, clang 18). **Not run:** other peers that might still need 3DES.
+
 ### Fixed (2026-12-07): two kinds of undefined behaviour that clang and WebAssembly report
 - Calls through the vtables (`br_*_vtable`: hashes, AEAD, block ciphers, PRNG, TLS 1.3 record layers, ...) went through a pointer cast to a function type that is not the type of the function: undefined behaviour, reported by `clang -fsanitize=function` and `-fsanitize=cfi-icall`, and a trap on WebAssembly. Every such slot now holds a `static` wrapper with the exact type (`name_wrapper`) that calls the function. `tools/names.c` and the fake PRNG of `test/test_crypto.c` had the same fault and are mended the same way.
 - Reads and writes of 16, 32 and 64 bit values through a pointer to `br_union_uNN` (`inner.h` and the codec functions) were misaligned accesses where the buffer is not aligned: now `memcpy` of a local variable.

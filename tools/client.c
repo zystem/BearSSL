@@ -962,13 +962,15 @@ do_client(int argc, char *argv[])
 		goto client_exit_error;
 	}
 	if (suites == NULL) {
+		/* 3DES only when named with -cs */
 		num_suites = 0;
 
 		for (u = 0; cipher_suites[u].name; u ++) {
 			if (((cipher_suites[u].req & REQ_TLS12) == 0
 				|| vmax >= BR_TLS12)
 				&& ((cipher_suites[u].req & REQ_TLS13) == 0
-				|| vmax >= BR_TLS13))
+				|| vmax >= BR_TLS13)
+				&& (cipher_suites[u].req & REQ_3DESCBC) == 0)
 			{
 				num_suites ++;
 			}
@@ -979,7 +981,8 @@ do_client(int argc, char *argv[])
 			if (((cipher_suites[u].req & REQ_TLS12) == 0
 				|| vmax >= BR_TLS12)
 				&& ((cipher_suites[u].req & REQ_TLS13) == 0
-				|| vmax >= BR_TLS13))
+				|| vmax >= BR_TLS13)
+				&& (cipher_suites[u].req & REQ_3DESCBC) == 0)
 			{
 				suites[num_suites ++] = cipher_suites[u];
 			}

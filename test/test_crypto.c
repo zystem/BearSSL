@@ -12145,6 +12145,35 @@ reseal(const unsigned char *secret, const unsigned char *rec, uint64_t seq,
  * What RFC 9846 asks of a receiver: the level of an alert, messages that
  * cross a change of keys, the ClientHello, extensions out of place.
  */
+/*
+ * Non-zero if an engine has no 3DES suite in its list and no DES code:
+ * the full profiles leave 3DES out (64-bit blocks, Sweet32).
+ */
+static int
+no_3des(const br_ssl_engine_context *e)
+{
+	static const uint16_t des[] = {
+		BR_TLS_RSA_WITH_3DES_EDE_CBC_SHA,
+		BR_TLS_ECDH_ECDSA_WITH_3DES_EDE_CBC_SHA,
+		BR_TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA,
+		BR_TLS_ECDH_RSA_WITH_3DES_EDE_CBC_SHA,
+		BR_TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA
+	};
+	size_t u, v;
+
+	if (e->ides_cbcenc != NULL || e->ides_cbcdec != NULL) {
+		return 0;
+	}
+	for (u = 0; u < e->suites_num; u ++) {
+		for (v = 0; v < sizeof des / sizeof des[0]; v ++) {
+			if (e->suites_buf[u] == des[v]) {
+				return 0;
+			}
+		}
+	}
+	return 1;
+}
+
 static void
 test_alerts_rfc9846(void)
 {
@@ -12190,6 +12219,14 @@ test_alerts_rfc9846(void)
 	br_ssl_server_init_full_ec(&lsc, NULL, 0, BR_KEYTYPE_EC, NULL);
 	H13_CHECK(lsc.eng.version_min == BR_TLS12,
 		"rfc9846: minimum version of the EC server");
+
+	/* and no 3DES */
+	br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+	H13_CHECK(no_3des(&lcc.eng), "no 3DES in the client profile");
+	br_ssl_server_init_full_rsa(&lsc, NULL, 0, NULL);
+	H13_CHECK(no_3des(&lsc.eng), "no 3DES in the RSA server profile");
+	br_ssl_server_init_full_ec(&lsc, NULL, 0, BR_KEYTYPE_EC, NULL);
+	H13_CHECK(no_3des(&lsc.eng), "no 3DES in the EC server profile");
 
 	/* alerts to a connected engine */
 	for (role = 0; role < 2; role ++) {
