@@ -76,12 +76,24 @@ br_des_ct_cbcdec_run(const br_des_ct_cbcdec_keys *ctx,
 }
 
 /* see bearssl_block.h */
+static void
+br_des_ct_cbcdec_init_wrapper(const br_block_cbcdec_class **a0,
+	const void *a1, size_t a2)
+{
+	br_des_ct_cbcdec_init((void *)a0, a1, a2);
+}
+
+static void
+br_des_ct_cbcdec_run_wrapper(const br_block_cbcdec_class *const *a0,
+	void *a1, void *a2, size_t a3)
+{
+	br_des_ct_cbcdec_run((void *)a0, a1, a2, a3);
+}
+
 const br_block_cbcdec_class br_des_ct_cbcdec_vtable = {
 	sizeof(br_des_ct_cbcdec_keys),
 	8,
 	3,
-	(void (*)(const br_block_cbcdec_class **, const void *, size_t))
-		&br_des_ct_cbcdec_init,
-	(void (*)(const br_block_cbcdec_class *const *, void *, void *, size_t))
-		&br_des_ct_cbcdec_run
+	&br_des_ct_cbcdec_init_wrapper,
+	&br_des_ct_cbcdec_run_wrapper
 };

@@ -297,22 +297,64 @@ br_gcm_check_tag(br_gcm_context *ctx, const void *tag)
 }
 
 /* see bearssl_aead.h */
+static void
+br_gcm_reset_wrapper(const br_aead_class **a0, const void *a1, size_t a2)
+{
+	br_gcm_reset((void *)a0, a1, a2);
+}
+
+static void
+br_gcm_aad_inject_wrapper(const br_aead_class **a0, const void *a1,
+	size_t a2)
+{
+	br_gcm_aad_inject((void *)a0, a1, a2);
+}
+
+static void
+br_gcm_flip_wrapper(const br_aead_class **a0)
+{
+	br_gcm_flip((void *)a0);
+}
+
+static void
+br_gcm_run_wrapper(const br_aead_class **a0, int a1, void *a2, size_t a3)
+{
+	br_gcm_run((void *)a0, a1, a2, a3);
+}
+
+static void
+br_gcm_get_tag_wrapper(const br_aead_class **a0, void *a1)
+{
+	br_gcm_get_tag((void *)a0, a1);
+}
+
+static uint32_t
+br_gcm_check_tag_wrapper(const br_aead_class **a0, const void *a1)
+{
+	return br_gcm_check_tag((void *)a0, a1);
+}
+
+static void
+br_gcm_get_tag_trunc_wrapper(const br_aead_class **a0, void *a1, size_t a2)
+{
+	br_gcm_get_tag_trunc((void *)a0, a1, a2);
+}
+
+static uint32_t
+br_gcm_check_tag_trunc_wrapper(const br_aead_class **a0, const void *a1,
+	size_t a2)
+{
+	return br_gcm_check_tag_trunc((void *)a0, a1, a2);
+}
+
 const br_aead_class br_gcm_vtable = {
 	16,
-	(void (*)(const br_aead_class **, const void *, size_t))
-		&br_gcm_reset,
-	(void (*)(const br_aead_class **, const void *, size_t))
-		&br_gcm_aad_inject,
-	(void (*)(const br_aead_class **))
-		&br_gcm_flip,
-	(void (*)(const br_aead_class **, int, void *, size_t))
-		&br_gcm_run,
-	(void (*)(const br_aead_class **, void *))
-		&br_gcm_get_tag,
-	(uint32_t (*)(const br_aead_class **, const void *))
-		&br_gcm_check_tag,
-	(void (*)(const br_aead_class **, void *, size_t))
-		&br_gcm_get_tag_trunc,
-	(uint32_t (*)(const br_aead_class **, const void *, size_t))
-		&br_gcm_check_tag_trunc
+	&br_gcm_reset_wrapper,
+	&br_gcm_aad_inject_wrapper,
+	&br_gcm_flip_wrapper,
+	&br_gcm_run_wrapper,
+	&br_gcm_get_tag_wrapper,
+	&br_gcm_check_tag_wrapper,
+	&br_gcm_get_tag_trunc_wrapper,
+	&br_gcm_check_tag_trunc_wrapper
 };

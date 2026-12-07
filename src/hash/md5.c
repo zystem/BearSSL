@@ -192,6 +192,37 @@ br_md5_set_state(br_md5_context *cc, const void *stb, uint64_t count)
 }
 
 /* see bearssl.h */
+static void
+br_md5_init_wrapper(const br_hash_class **a0)
+{
+	br_md5_init((void *)a0);
+}
+
+static void
+br_md5_update_wrapper(const br_hash_class **a0, const void *a1, size_t a2)
+{
+	br_md5_update((void *)a0, a1, a2);
+}
+
+static void
+br_md5_out_wrapper(const br_hash_class *const *a0, void *a1)
+{
+	br_md5_out((void *)a0, a1);
+}
+
+static uint64_t
+br_md5_state_wrapper(const br_hash_class *const *a0, void *a1)
+{
+	return br_md5_state((void *)a0, a1);
+}
+
+static void
+br_md5_set_state_wrapper(const br_hash_class **a0, const void *a1,
+	uint64_t a2)
+{
+	br_md5_set_state((void *)a0, a1, a2);
+}
+
 const br_hash_class br_md5_vtable = {
 	sizeof(br_md5_context),
 	BR_HASHDESC_ID(br_md5_ID)
@@ -199,10 +230,9 @@ const br_hash_class br_md5_vtable = {
 		| BR_HASHDESC_STATE(16)
 		| BR_HASHDESC_LBLEN(6)
 		| BR_HASHDESC_MD_PADDING,
-	(void (*)(const br_hash_class **))&br_md5_init,
-	(void (*)(const br_hash_class **, const void *, size_t))&br_md5_update,
-	(void (*)(const br_hash_class *const *, void *))&br_md5_out,
-	(uint64_t (*)(const br_hash_class *const *, void *))&br_md5_state,
-	(void (*)(const br_hash_class **, const void *, uint64_t))
-		&br_md5_set_state
+	&br_md5_init_wrapper,
+	&br_md5_update_wrapper,
+	&br_md5_out_wrapper,
+	&br_md5_state_wrapper,
+	&br_md5_set_state_wrapper
 };

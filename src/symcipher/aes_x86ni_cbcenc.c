@@ -100,14 +100,26 @@ br_aes_x86ni_cbcenc_run(const br_aes_x86ni_cbcenc_keys *ctx,
 BR_TARGETS_X86_DOWN
 
 /* see bearssl_block.h */
+static void
+br_aes_x86ni_cbcenc_init_wrapper(const br_block_cbcenc_class **a0,
+	const void *a1, size_t a2)
+{
+	br_aes_x86ni_cbcenc_init((void *)a0, a1, a2);
+}
+
+static void
+br_aes_x86ni_cbcenc_run_wrapper(const br_block_cbcenc_class *const *a0,
+	void *a1, void *a2, size_t a3)
+{
+	br_aes_x86ni_cbcenc_run((void *)a0, a1, a2, a3);
+}
+
 const br_block_cbcenc_class br_aes_x86ni_cbcenc_vtable = {
 	sizeof(br_aes_x86ni_cbcenc_keys),
 	16,
 	4,
-	(void (*)(const br_block_cbcenc_class **, const void *, size_t))
-		&br_aes_x86ni_cbcenc_init,
-	(void (*)(const br_block_cbcenc_class *const *, void *, void *, size_t))
-		&br_aes_x86ni_cbcenc_run
+	&br_aes_x86ni_cbcenc_init_wrapper,
+	&br_aes_x86ni_cbcenc_run_wrapper
 };
 
 #else

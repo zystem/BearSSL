@@ -5959,14 +5959,34 @@ static void rng_fake_init(rng_fake_ctx *cc,
 static void rng_fake_generate(rng_fake_ctx *cc, void *dst, size_t len);
 static void rng_fake_update(rng_fake_ctx *cc, const void *src, size_t len);
 
+/*
+ * The functions of a vtable must have the exact type of its slots, or a
+ * call through them is undefined behaviour (clang -fsanitize=function).
+ */
+static void
+rng_fake_init_wrapper(const br_prng_class **cc,
+	const void *params, const void *seed, size_t len)
+{
+	rng_fake_init((void *)cc, params, seed, len);
+}
+
+static void
+rng_fake_generate_wrapper(const br_prng_class **cc, void *dst, size_t len)
+{
+	rng_fake_generate((void *)cc, dst, len);
+}
+
+static void
+rng_fake_update_wrapper(const br_prng_class **cc, const void *src, size_t len)
+{
+	rng_fake_update((void *)cc, src, len);
+}
+
 static const br_prng_class rng_fake_vtable = {
 	sizeof(rng_fake_ctx),
-	(void (*)(const br_prng_class **,
-		const void *, const void *, size_t))&rng_fake_init,
-	(void (*)(const br_prng_class **,
-		void *, size_t))&rng_fake_generate,
-	(void (*)(const br_prng_class **,
-		const void *, size_t))&rng_fake_update
+	&rng_fake_init_wrapper,
+	&rng_fake_generate_wrapper,
+	&rng_fake_update_wrapper
 };
 
 static void

@@ -150,19 +150,34 @@ gcm_decrypt(br_sslrec_gcm_context *cc,
 }
 
 /* see bearssl_ssl.h */
+static int
+gcm_check_length_wrapper(const br_sslrec_in_class *const *a0, size_t a1)
+{
+	return gcm_check_length((void *)a0, a1);
+}
+
+static unsigned char *
+gcm_decrypt_wrapper(const br_sslrec_in_class **a0, int a1, unsigned a2,
+	void *a3, size_t *a4)
+{
+	return gcm_decrypt((void *)a0, a1, a2, a3, a4);
+}
+
+static void
+in_gcm_init_wrapper(const br_sslrec_in_gcm_class **a0,
+	const br_block_ctr_class *a1, const void *a2, size_t a3, br_ghash a4,
+	const void *a5)
+{
+	in_gcm_init((void *)a0, a1, a2, a3, a4, a5);
+}
+
 const br_sslrec_in_gcm_class br_sslrec_in_gcm_vtable = {
 	{
 		sizeof(br_sslrec_gcm_context),
-		(int (*)(const br_sslrec_in_class *const *, size_t))
-			&gcm_check_length,
-		(unsigned char *(*)(const br_sslrec_in_class **,
-			int, unsigned, void *, size_t *))
-			&gcm_decrypt
+		&gcm_check_length_wrapper,
+		&gcm_decrypt_wrapper
 	},
-	(void (*)(const br_sslrec_in_gcm_class **,
-		const br_block_ctr_class *, const void *, size_t,
-		br_ghash, const void *))
-		&in_gcm_init
+	&in_gcm_init_wrapper
 };
 
 static void
@@ -218,18 +233,33 @@ gcm_encrypt(br_sslrec_gcm_context *cc,
 }
 
 /* see bearssl_ssl.h */
+static void
+gcm_max_plaintext_wrapper(const br_sslrec_out_class *const *a0, size_t *a1,
+	size_t *a2)
+{
+	gcm_max_plaintext((void *)a0, a1, a2);
+}
+
+static unsigned char *
+gcm_encrypt_wrapper(const br_sslrec_out_class **a0, int a1, unsigned a2,
+	void *a3, size_t *a4)
+{
+	return gcm_encrypt((void *)a0, a1, a2, a3, a4);
+}
+
+static void
+out_gcm_init_wrapper(const br_sslrec_out_gcm_class **a0,
+	const br_block_ctr_class *a1, const void *a2, size_t a3, br_ghash a4,
+	const void *a5)
+{
+	out_gcm_init((void *)a0, a1, a2, a3, a4, a5);
+}
+
 const br_sslrec_out_gcm_class br_sslrec_out_gcm_vtable = {
 	{
 		sizeof(br_sslrec_gcm_context),
-		(void (*)(const br_sslrec_out_class *const *,
-			size_t *, size_t *))
-			&gcm_max_plaintext,
-		(unsigned char *(*)(const br_sslrec_out_class **,
-			int, unsigned, void *, size_t *))
-			&gcm_encrypt
+		&gcm_max_plaintext_wrapper,
+		&gcm_encrypt_wrapper
 	},
-	(void (*)(const br_sslrec_out_gcm_class **,
-		const br_block_ctr_class *, const void *, size_t,
-		br_ghash, const void *))
-		&out_gcm_init
+	&out_gcm_init_wrapper
 };

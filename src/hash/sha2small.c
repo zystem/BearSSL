@@ -305,6 +305,37 @@ br_sha256_out(const br_sha256_context *cc, void *dst)
 }
 
 /* see bearssl.h */
+static void
+br_sha224_init_wrapper(const br_hash_class **a0)
+{
+	br_sha224_init((void *)a0);
+}
+
+static void
+br_sha224_update_wrapper(const br_hash_class **a0, const void *a1, size_t a2)
+{
+	br_sha224_update((void *)a0, a1, a2);
+}
+
+static void
+br_sha224_out_wrapper(const br_hash_class *const *a0, void *a1)
+{
+	br_sha224_out((void *)a0, a1);
+}
+
+static uint64_t
+br_sha224_state_wrapper(const br_hash_class *const *a0, void *a1)
+{
+	return br_sha224_state((void *)a0, a1);
+}
+
+static void
+br_sha224_set_state_wrapper(const br_hash_class **a0, const void *a1,
+	uint64_t a2)
+{
+	br_sha224_set_state((void *)a0, a1, a2);
+}
+
 const br_hash_class br_sha224_vtable = {
 	sizeof(br_sha224_context),
 	BR_HASHDESC_ID(br_sha224_ID)
@@ -313,16 +344,45 @@ const br_hash_class br_sha224_vtable = {
 		| BR_HASHDESC_LBLEN(6)
 		| BR_HASHDESC_MD_PADDING
 		| BR_HASHDESC_MD_PADDING_BE,
-	(void (*)(const br_hash_class **))&br_sha224_init,
-	(void (*)(const br_hash_class **,
-		const void *, size_t))&br_sha224_update,
-	(void (*)(const br_hash_class *const *, void *))&br_sha224_out,
-	(uint64_t (*)(const br_hash_class *const *, void *))&br_sha224_state,
-	(void (*)(const br_hash_class **, const void *, uint64_t))
-		&br_sha224_set_state
+	&br_sha224_init_wrapper,
+	&br_sha224_update_wrapper,
+	&br_sha224_out_wrapper,
+	&br_sha224_state_wrapper,
+	&br_sha224_set_state_wrapper
 };
 
 /* see bearssl.h */
+static void
+br_sha256_init_wrapper(const br_hash_class **a0)
+{
+	br_sha256_init((void *)a0);
+}
+
+static void
+br_sha256_update_wrapper(const br_hash_class **a0, const void *a1, size_t a2)
+{
+	br_sha256_update((void *)a0, a1, a2);
+}
+
+static void
+br_sha256_out_wrapper(const br_hash_class *const *a0, void *a1)
+{
+	br_sha256_out((void *)a0, a1);
+}
+
+static uint64_t
+br_sha256_state_wrapper(const br_hash_class *const *a0, void *a1)
+{
+	return br_sha256_state((void *)a0, a1);
+}
+
+static void
+br_sha256_set_state_wrapper(const br_hash_class **a0, const void *a1,
+	uint64_t a2)
+{
+	br_sha256_set_state((void *)a0, a1, a2);
+}
+
 const br_hash_class br_sha256_vtable = {
 	sizeof(br_sha256_context),
 	BR_HASHDESC_ID(br_sha256_ID)
@@ -331,11 +391,9 @@ const br_hash_class br_sha256_vtable = {
 		| BR_HASHDESC_LBLEN(6)
 		| BR_HASHDESC_MD_PADDING
 		| BR_HASHDESC_MD_PADDING_BE,
-	(void (*)(const br_hash_class **))&br_sha256_init,
-	(void (*)(const br_hash_class **,
-		const void *, size_t))&br_sha256_update,
-	(void (*)(const br_hash_class *const *, void *))&br_sha256_out,
-	(uint64_t (*)(const br_hash_class *const *, void *))&br_sha256_state,
-	(void (*)(const br_hash_class **, const void *, uint64_t))
-		&br_sha256_set_state
+	&br_sha256_init_wrapper,
+	&br_sha256_update_wrapper,
+	&br_sha256_out_wrapper,
+	&br_sha256_state_wrapper,
+	&br_sha256_set_state_wrapper
 };

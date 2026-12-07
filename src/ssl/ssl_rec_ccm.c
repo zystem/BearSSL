@@ -106,19 +106,34 @@ ccm_decrypt(br_sslrec_ccm_context *cc,
 }
 
 /* see bearssl_ssl.h */
+static int
+ccm_check_length_wrapper(const br_sslrec_in_class *const *a0, size_t a1)
+{
+	return ccm_check_length((void *)a0, a1);
+}
+
+static unsigned char *
+ccm_decrypt_wrapper(const br_sslrec_in_class **a0, int a1, unsigned a2,
+	void *a3, size_t *a4)
+{
+	return ccm_decrypt((void *)a0, a1, a2, a3, a4);
+}
+
+static void
+in_ccm_init_wrapper(const br_sslrec_in_ccm_class **a0,
+	const br_block_ctrcbc_class *a1, const void *a2, size_t a3, const void *a4,
+	size_t a5)
+{
+	in_ccm_init((void *)a0, a1, a2, a3, a4, a5);
+}
+
 const br_sslrec_in_ccm_class br_sslrec_in_ccm_vtable = {
 	{
 		sizeof(br_sslrec_ccm_context),
-		(int (*)(const br_sslrec_in_class *const *, size_t))
-			&ccm_check_length,
-		(unsigned char *(*)(const br_sslrec_in_class **,
-			int, unsigned, void *, size_t *))
-			&ccm_decrypt
+		&ccm_check_length_wrapper,
+		&ccm_decrypt_wrapper
 	},
-	(void (*)(const br_sslrec_in_ccm_class **,
-		const br_block_ctrcbc_class *, const void *, size_t,
-		const void *, size_t))
-		&in_ccm_init
+	&in_ccm_init_wrapper
 };
 
 static void
@@ -196,18 +211,33 @@ ccm_encrypt(br_sslrec_ccm_context *cc,
 }
 
 /* see bearssl_ssl.h */
+static void
+ccm_max_plaintext_wrapper(const br_sslrec_out_class *const *a0, size_t *a1,
+	size_t *a2)
+{
+	ccm_max_plaintext((void *)a0, a1, a2);
+}
+
+static unsigned char *
+ccm_encrypt_wrapper(const br_sslrec_out_class **a0, int a1, unsigned a2,
+	void *a3, size_t *a4)
+{
+	return ccm_encrypt((void *)a0, a1, a2, a3, a4);
+}
+
+static void
+out_ccm_init_wrapper(const br_sslrec_out_ccm_class **a0,
+	const br_block_ctrcbc_class *a1, const void *a2, size_t a3, const void *a4,
+	size_t a5)
+{
+	out_ccm_init((void *)a0, a1, a2, a3, a4, a5);
+}
+
 const br_sslrec_out_ccm_class br_sslrec_out_ccm_vtable = {
 	{
 		sizeof(br_sslrec_ccm_context),
-		(void (*)(const br_sslrec_out_class *const *,
-			size_t *, size_t *))
-			&ccm_max_plaintext,
-		(unsigned char *(*)(const br_sslrec_out_class **,
-			int, unsigned, void *, size_t *))
-			&ccm_encrypt
+		&ccm_max_plaintext_wrapper,
+		&ccm_encrypt_wrapper
 	},
-	(void (*)(const br_sslrec_out_ccm_class **,
-		const br_block_ctrcbc_class *, const void *, size_t,
-		const void *, size_t))
-		&out_ccm_init
+	&out_ccm_init_wrapper
 };
