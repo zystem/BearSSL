@@ -143,19 +143,34 @@ chapol13_decrypt(br_sslrec13_chapol_context *cc,
 }
 
 /* see bearssl_tls13.h */
+static int
+chapol13_check_length_wrapper(const br_sslrec13_in_class *const *a0,
+	size_t a1)
+{
+	return chapol13_check_length((void *)a0, a1);
+}
+
+static unsigned char *
+chapol13_decrypt_wrapper(const br_sslrec13_in_class **a0, void *a1,
+	size_t *a2, int *a3)
+{
+	return chapol13_decrypt((void *)a0, a1, a2, a3);
+}
+
+static void
+in_chapol13_init_wrapper(const br_sslrec13_in_chapol_class **a0,
+	br_chacha20_run a1, br_poly1305_run a2, const void *a3, const void *a4)
+{
+	in_chapol13_init((void *)a0, a1, a2, a3, a4);
+}
+
 const br_sslrec13_in_chapol_class br_sslrec13_in_chapol_vtable = {
 	{
 		sizeof(br_sslrec13_chapol_context),
-		(int (*)(const br_sslrec13_in_class *const *, size_t))
-			&chapol13_check_length,
-		(unsigned char *(*)(const br_sslrec13_in_class **,
-			void *, size_t *, int *))
-			&chapol13_decrypt
+		&chapol13_check_length_wrapper,
+		&chapol13_decrypt_wrapper
 	},
-	(void (*)(const br_sslrec13_in_chapol_class **,
-		br_chacha20_run, br_poly1305_run,
-		const void *, const void *))
-		&in_chapol13_init
+	&in_chapol13_init_wrapper
 };
 
 static void
@@ -192,18 +207,32 @@ chapol13_encrypt(br_sslrec13_chapol_context *cc,
 }
 
 /* see bearssl_tls13.h */
+static void
+chapol13_max_plaintext_wrapper(const br_sslrec13_out_class *const *a0,
+	size_t *a1, size_t *a2)
+{
+	chapol13_max_plaintext((void *)a0, a1, a2);
+}
+
+static unsigned char *
+chapol13_encrypt_wrapper(const br_sslrec13_out_class **a0, int a1, void *a2,
+	size_t *a3)
+{
+	return chapol13_encrypt((void *)a0, a1, a2, a3);
+}
+
+static void
+out_chapol13_init_wrapper(const br_sslrec13_out_chapol_class **a0,
+	br_chacha20_run a1, br_poly1305_run a2, const void *a3, const void *a4)
+{
+	out_chapol13_init((void *)a0, a1, a2, a3, a4);
+}
+
 const br_sslrec13_out_chapol_class br_sslrec13_out_chapol_vtable = {
 	{
 		sizeof(br_sslrec13_chapol_context),
-		(void (*)(const br_sslrec13_out_class *const *,
-			size_t *, size_t *))
-			&chapol13_max_plaintext,
-		(unsigned char *(*)(const br_sslrec13_out_class **,
-			int, void *, size_t *))
-			&chapol13_encrypt
+		&chapol13_max_plaintext_wrapper,
+		&chapol13_encrypt_wrapper
 	},
-	(void (*)(const br_sslrec13_out_chapol_class **,
-		br_chacha20_run, br_poly1305_run,
-		const void *, const void *))
-		&out_chapol13_init
+	&out_chapol13_init_wrapper
 };

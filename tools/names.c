@@ -506,47 +506,79 @@ static const struct {
 	{ 0, 0, 0 }
 };
 
+/*
+ * A function that gives an implementation (a vtable or a function) is called
+ * through a pointer to a function of type "const void *(void)". The functions
+ * have other return types, so each one gets a wrapper with the exact type:
+ * a call through a pointer of another type is undefined behaviour.
+ */
+#define DYN_WRAPPER(name) \
+	static const void * \
+	name ## _dyn(void) \
+	{ \
+		return (const void *)name(); \
+	}
+
+DYN_WRAPPER(br_aes_pwr8_cbcenc_get_vtable)
+DYN_WRAPPER(br_aes_pwr8_cbcdec_get_vtable)
+DYN_WRAPPER(br_aes_pwr8_ctr_get_vtable)
+DYN_WRAPPER(br_aes_pwr8_ctrcbc_get_vtable)
+DYN_WRAPPER(br_aes_x86ni_cbcenc_get_vtable)
+DYN_WRAPPER(br_aes_x86ni_cbcdec_get_vtable)
+DYN_WRAPPER(br_aes_x86ni_ctr_get_vtable)
+DYN_WRAPPER(br_aes_x86ni_ctrcbc_get_vtable)
+DYN_WRAPPER(br_chacha20_sse2_get)
+DYN_WRAPPER(br_ghash_pclmul_get)
+DYN_WRAPPER(br_ghash_pwr8_get)
+DYN_WRAPPER(br_poly1305_ctmulq_get)
+DYN_WRAPPER(br_rsa_i62_pkcs1_sign_get)
+DYN_WRAPPER(br_rsa_i62_pkcs1_vrfy_get)
+DYN_WRAPPER(br_ec_c25519_m62_get)
+DYN_WRAPPER(br_ec_c25519_m64_get)
+DYN_WRAPPER(br_ec_p256_m62_get)
+DYN_WRAPPER(br_ec_p256_m64_get)
+
 static const struct {
 	const char *long_name;
 	const char *short_name;
 	const void *(*get)(void);
 } algo_names_dyn[] = {
 	{ "aes_pwr8_cbcenc",      "pwr8",
-		(const void *(*)(void))&br_aes_pwr8_cbcenc_get_vtable },
+		&br_aes_pwr8_cbcenc_get_vtable_dyn },
 	{ "aes_pwr8_cbcdec",      "pwr8",
-		(const void *(*)(void))&br_aes_pwr8_cbcdec_get_vtable },
+		&br_aes_pwr8_cbcdec_get_vtable_dyn },
 	{ "aes_pwr8_ctr",         "pwr8",
-		(const void *(*)(void))&br_aes_pwr8_ctr_get_vtable },
+		&br_aes_pwr8_ctr_get_vtable_dyn },
 	{ "aes_pwr8_ctrcbc",      "pwr8",
-		(const void *(*)(void))&br_aes_pwr8_ctrcbc_get_vtable },
+		&br_aes_pwr8_ctrcbc_get_vtable_dyn },
 	{ "aes_x86ni_cbcenc",     "x86ni",
-		(const void *(*)(void))&br_aes_x86ni_cbcenc_get_vtable },
+		&br_aes_x86ni_cbcenc_get_vtable_dyn },
 	{ "aes_x86ni_cbcdec",     "x86ni",
-		(const void *(*)(void))&br_aes_x86ni_cbcdec_get_vtable },
+		&br_aes_x86ni_cbcdec_get_vtable_dyn },
 	{ "aes_x86ni_ctr",        "x86ni",
-		(const void *(*)(void))&br_aes_x86ni_ctr_get_vtable },
+		&br_aes_x86ni_ctr_get_vtable_dyn },
 	{ "aes_x86ni_ctrcbc",     "x86ni",
-		(const void *(*)(void))&br_aes_x86ni_ctrcbc_get_vtable },
+		&br_aes_x86ni_ctrcbc_get_vtable_dyn },
 	{ "chacha20_sse2",        "sse2",
-		(const void *(*)(void))&br_chacha20_sse2_get },
+		&br_chacha20_sse2_get_dyn },
 	{ "ghash_pclmul",         "pclmul",
-		(const void *(*)(void))&br_ghash_pclmul_get },
+		&br_ghash_pclmul_get_dyn },
 	{ "ghash_pwr8",           "pwr8",
-		(const void *(*)(void))&br_ghash_pwr8_get },
+		&br_ghash_pwr8_get_dyn },
 	{ "poly1305_ctmulq",      "ctmulq",
-		(const void *(*)(void))&br_poly1305_ctmulq_get },
+		&br_poly1305_ctmulq_get_dyn },
 	{ "rsa_i62_pkcs1_sign",   "i62",
-		(const void *(*)(void))&br_rsa_i62_pkcs1_sign_get },
+		&br_rsa_i62_pkcs1_sign_get_dyn },
 	{ "rsa_i62_pkcs1_vrfy",   "i62",
-		(const void *(*)(void))&br_rsa_i62_pkcs1_vrfy_get },
+		&br_rsa_i62_pkcs1_vrfy_get_dyn },
 	{ "ec_c25519_m62",        "m62",
-		(const void *(*)(void))&br_ec_c25519_m62_get },
+		&br_ec_c25519_m62_get_dyn },
 	{ "ec_c25519_m64",        "m64",
-		(const void *(*)(void))&br_ec_c25519_m64_get },
+		&br_ec_c25519_m64_get_dyn },
 	{ "ec_p256_m62",          "m62",
-		(const void *(*)(void))&br_ec_p256_m62_get },
+		&br_ec_p256_m62_get_dyn },
 	{ "ec_p256_m64",          "m64",
-		(const void *(*)(void))&br_ec_p256_m64_get },
+		&br_ec_p256_m64_get_dyn },
 	{ 0, 0, 0, }
 };
 

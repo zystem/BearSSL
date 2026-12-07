@@ -186,19 +186,34 @@ gcm13_decrypt(br_sslrec13_gcm_context *cc,
 }
 
 /* see bearssl_tls13.h */
+static int
+gcm13_check_length_wrapper(const br_sslrec13_in_class *const *a0, size_t a1)
+{
+	return gcm13_check_length((void *)a0, a1);
+}
+
+static unsigned char *
+gcm13_decrypt_wrapper(const br_sslrec13_in_class **a0, void *a1, size_t *a2,
+	int *a3)
+{
+	return gcm13_decrypt((void *)a0, a1, a2, a3);
+}
+
+static void
+in_gcm13_init_wrapper(const br_sslrec13_in_gcm_class **a0,
+	const br_block_ctr_class *a1, const void *a2, size_t a3, br_ghash a4,
+	const void *a5)
+{
+	in_gcm13_init((void *)a0, a1, a2, a3, a4, a5);
+}
+
 const br_sslrec13_in_gcm_class br_sslrec13_in_gcm_vtable = {
 	{
 		sizeof(br_sslrec13_gcm_context),
-		(int (*)(const br_sslrec13_in_class *const *, size_t))
-			&gcm13_check_length,
-		(unsigned char *(*)(const br_sslrec13_in_class **,
-			void *, size_t *, int *))
-			&gcm13_decrypt
+		&gcm13_check_length_wrapper,
+		&gcm13_decrypt_wrapper
 	},
-	(void (*)(const br_sslrec13_in_gcm_class **,
-		const br_block_ctr_class *, const void *, size_t,
-		br_ghash, const void *))
-		&in_gcm13_init
+	&in_gcm13_init_wrapper
 };
 
 static void
@@ -244,18 +259,33 @@ gcm13_encrypt(br_sslrec13_gcm_context *cc,
 }
 
 /* see bearssl_tls13.h */
+static void
+gcm13_max_plaintext_wrapper(const br_sslrec13_out_class *const *a0,
+	size_t *a1, size_t *a2)
+{
+	gcm13_max_plaintext((void *)a0, a1, a2);
+}
+
+static unsigned char *
+gcm13_encrypt_wrapper(const br_sslrec13_out_class **a0, int a1, void *a2,
+	size_t *a3)
+{
+	return gcm13_encrypt((void *)a0, a1, a2, a3);
+}
+
+static void
+out_gcm13_init_wrapper(const br_sslrec13_out_gcm_class **a0,
+	const br_block_ctr_class *a1, const void *a2, size_t a3, br_ghash a4,
+	const void *a5)
+{
+	out_gcm13_init((void *)a0, a1, a2, a3, a4, a5);
+}
+
 const br_sslrec13_out_gcm_class br_sslrec13_out_gcm_vtable = {
 	{
 		sizeof(br_sslrec13_gcm_context),
-		(void (*)(const br_sslrec13_out_class *const *,
-			size_t *, size_t *))
-			&gcm13_max_plaintext,
-		(unsigned char *(*)(const br_sslrec13_out_class **,
-			int, void *, size_t *))
-			&gcm13_encrypt
+		&gcm13_max_plaintext_wrapper,
+		&gcm13_encrypt_wrapper
 	},
-	(void (*)(const br_sslrec13_out_gcm_class **,
-		const br_block_ctr_class *, const void *, size_t,
-		br_ghash, const void *))
-		&out_gcm13_init
+	&out_gcm13_init_wrapper
 };

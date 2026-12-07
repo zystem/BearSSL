@@ -412,22 +412,48 @@ br_aes_ct64_ctrcbc_decrypt(const br_aes_ct64_ctrcbc_keys *ctx,
 }
 
 /* see bearssl_block.h */
+static void
+br_aes_ct64_ctrcbc_init_wrapper(const br_block_ctrcbc_class **a0,
+	const void *a1, size_t a2)
+{
+	br_aes_ct64_ctrcbc_init((void *)a0, a1, a2);
+}
+
+static void
+br_aes_ct64_ctrcbc_encrypt_wrapper(const br_block_ctrcbc_class *const *a0,
+	void *a1, void *a2, void *a3, size_t a4)
+{
+	br_aes_ct64_ctrcbc_encrypt((void *)a0, a1, a2, a3, a4);
+}
+
+static void
+br_aes_ct64_ctrcbc_decrypt_wrapper(const br_block_ctrcbc_class *const *a0,
+	void *a1, void *a2, void *a3, size_t a4)
+{
+	br_aes_ct64_ctrcbc_decrypt((void *)a0, a1, a2, a3, a4);
+}
+
+static void
+br_aes_ct64_ctrcbc_ctr_wrapper(const br_block_ctrcbc_class *const *a0,
+	void *a1, void *a2, size_t a3)
+{
+	br_aes_ct64_ctrcbc_ctr((void *)a0, a1, a2, a3);
+}
+
+static void
+br_aes_ct64_ctrcbc_mac_wrapper(const br_block_ctrcbc_class *const *a0,
+	void *a1, const void *a2, size_t a3)
+{
+	br_aes_ct64_ctrcbc_mac((void *)a0, a1, a2, a3);
+}
+
 const br_block_ctrcbc_class br_aes_ct64_ctrcbc_vtable = {
 	sizeof(br_aes_ct64_ctrcbc_keys),
 	16,
 	4,
-	(void (*)(const br_block_ctrcbc_class **, const void *, size_t))
-		&br_aes_ct64_ctrcbc_init,
-	(void (*)(const br_block_ctrcbc_class *const *,
-		void *, void *, void *, size_t))
-		&br_aes_ct64_ctrcbc_encrypt,
-	(void (*)(const br_block_ctrcbc_class *const *,
-		void *, void *, void *, size_t))
-		&br_aes_ct64_ctrcbc_decrypt,
-	(void (*)(const br_block_ctrcbc_class *const *,
-		void *, void *, size_t))
-		&br_aes_ct64_ctrcbc_ctr,
-	(void (*)(const br_block_ctrcbc_class *const *,
-		void *, const void *, size_t))
-		&br_aes_ct64_ctrcbc_mac
+	&br_aes_ct64_ctrcbc_init_wrapper,
+	&br_aes_ct64_ctrcbc_encrypt_wrapper,
+	&br_aes_ct64_ctrcbc_decrypt_wrapper,
+	&br_aes_ct64_ctrcbc_ctr_wrapper,
+	&br_aes_ct64_ctrcbc_mac_wrapper
 };

@@ -195,12 +195,30 @@ br_aesctr_drbg_update(br_aesctr_drbg_context *ctx, const void *seed, size_t len)
 }
 
 /* see bearssl_rand.h */
+static void
+br_aesctr_drbg_init_wrapper(const br_prng_class **a0, const void *a1,
+	const void *a2, size_t a3)
+{
+	br_aesctr_drbg_init((void *)a0, a1, a2, a3);
+}
+
+static void
+br_aesctr_drbg_generate_wrapper(const br_prng_class **a0, void *a1,
+	size_t a2)
+{
+	br_aesctr_drbg_generate((void *)a0, a1, a2);
+}
+
+static void
+br_aesctr_drbg_update_wrapper(const br_prng_class **a0, const void *a1,
+	size_t a2)
+{
+	br_aesctr_drbg_update((void *)a0, a1, a2);
+}
+
 const br_prng_class br_aesctr_drbg_vtable = {
 	sizeof(br_aesctr_drbg_context),
-	(void (*)(const br_prng_class **, const void *, const void *, size_t))
-		&br_aesctr_drbg_init,
-	(void (*)(const br_prng_class **, void *, size_t))
-		&br_aesctr_drbg_generate,
-	(void (*)(const br_prng_class **, const void *, size_t))
-		&br_aesctr_drbg_update
+	&br_aesctr_drbg_init_wrapper,
+	&br_aesctr_drbg_generate_wrapper,
+	&br_aesctr_drbg_update_wrapper
 };

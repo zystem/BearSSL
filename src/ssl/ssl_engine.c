@@ -1211,13 +1211,24 @@ clear_encrypt(br_sslrec_out_clear_context *cc,
 }
 
 /* see bearssl_ssl.h */
+static void
+clear_max_plaintext_wrapper(const br_sslrec_out_class *const *a0, size_t *a1,
+	size_t *a2)
+{
+	clear_max_plaintext((void *)a0, a1, a2);
+}
+
+static unsigned char *
+clear_encrypt_wrapper(const br_sslrec_out_class **a0, int a1, unsigned a2,
+	void *a3, size_t *a4)
+{
+	return clear_encrypt((void *)a0, a1, a2, a3, a4);
+}
+
 const br_sslrec_out_class br_sslrec_out_clear_vtable = {
 	sizeof(br_sslrec_out_clear_context),
-	(void (*)(const br_sslrec_out_class *const *, size_t *, size_t *))
-		&clear_max_plaintext,
-	(unsigned char *(*)(const br_sslrec_out_class **,
-		int, unsigned, void *, size_t *))
-		&clear_encrypt
+	&clear_max_plaintext_wrapper,
+	&clear_encrypt_wrapper
 };
 
 /* ==================================================================== */

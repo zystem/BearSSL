@@ -687,15 +687,26 @@ br_aes_pwr8_ctr_run(const br_aes_pwr8_ctr_keys *ctx,
 }
 
 /* see bearssl_block.h */
+static void
+br_aes_pwr8_ctr_init_wrapper(const br_block_ctr_class **a0, const void *a1,
+	size_t a2)
+{
+	br_aes_pwr8_ctr_init((void *)a0, a1, a2);
+}
+
+static uint32_t
+br_aes_pwr8_ctr_run_wrapper(const br_block_ctr_class *const *a0,
+	const void *a1, uint32_t a2, void *a3, size_t a4)
+{
+	return br_aes_pwr8_ctr_run((void *)a0, a1, a2, a3, a4);
+}
+
 const br_block_ctr_class br_aes_pwr8_ctr_vtable = {
 	sizeof(br_aes_pwr8_ctr_keys),
 	16,
 	4,
-	(void (*)(const br_block_ctr_class **, const void *, size_t))
-		&br_aes_pwr8_ctr_init,
-	(uint32_t (*)(const br_block_ctr_class *const *,
-		const void *, uint32_t, void *, size_t))
-		&br_aes_pwr8_ctr_run
+	&br_aes_pwr8_ctr_init_wrapper,
+	&br_aes_pwr8_ctr_run_wrapper
 };
 
 /* see bearssl_block.h */

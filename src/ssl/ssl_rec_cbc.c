@@ -230,20 +230,35 @@ cbc_decrypt(br_sslrec_in_cbc_context *cc,
 }
 
 /* see bearssl_ssl.h */
+static int
+cbc_check_length_wrapper(const br_sslrec_in_class *const *a0, size_t a1)
+{
+	return cbc_check_length((void *)a0, a1);
+}
+
+static unsigned char *
+cbc_decrypt_wrapper(const br_sslrec_in_class **a0, int a1, unsigned a2,
+	void *a3, size_t *a4)
+{
+	return cbc_decrypt((void *)a0, a1, a2, a3, a4);
+}
+
+static void
+in_cbc_init_wrapper(const br_sslrec_in_cbc_class **a0,
+	const br_block_cbcdec_class *a1, const void *a2, size_t a3,
+	const br_hash_class *a4, const void *a5, size_t a6, size_t a7,
+	const void *a8)
+{
+	in_cbc_init((void *)a0, a1, a2, a3, a4, a5, a6, a7, a8);
+}
+
 const br_sslrec_in_cbc_class br_sslrec_in_cbc_vtable = {
 	{
 		sizeof(br_sslrec_in_cbc_context),
-		(int (*)(const br_sslrec_in_class *const *, size_t))
-			&cbc_check_length,
-		(unsigned char *(*)(const br_sslrec_in_class **,
-			int, unsigned, void *, size_t *))
-			&cbc_decrypt
+		&cbc_check_length_wrapper,
+		&cbc_decrypt_wrapper
 	},
-	(void (*)(const br_sslrec_in_cbc_class **,
-		const br_block_cbcdec_class *, const void *, size_t,
-		const br_hash_class *, const void *, size_t, size_t,
-		const void *))
-		&in_cbc_init
+	&in_cbc_init_wrapper
 };
 
 /*
@@ -422,19 +437,34 @@ cbc_encrypt(br_sslrec_out_cbc_context *cc,
 }
 
 /* see bearssl_ssl.h */
+static void
+cbc_max_plaintext_wrapper(const br_sslrec_out_class *const *a0, size_t *a1,
+	size_t *a2)
+{
+	cbc_max_plaintext((void *)a0, a1, a2);
+}
+
+static unsigned char *
+cbc_encrypt_wrapper(const br_sslrec_out_class **a0, int a1, unsigned a2,
+	void *a3, size_t *a4)
+{
+	return cbc_encrypt((void *)a0, a1, a2, a3, a4);
+}
+
+static void
+out_cbc_init_wrapper(const br_sslrec_out_cbc_class **a0,
+	const br_block_cbcenc_class *a1, const void *a2, size_t a3,
+	const br_hash_class *a4, const void *a5, size_t a6, size_t a7,
+	const void *a8)
+{
+	out_cbc_init((void *)a0, a1, a2, a3, a4, a5, a6, a7, a8);
+}
+
 const br_sslrec_out_cbc_class br_sslrec_out_cbc_vtable = {
 	{
 		sizeof(br_sslrec_out_cbc_context),
-		(void (*)(const br_sslrec_out_class *const *,
-			size_t *, size_t *))
-			&cbc_max_plaintext,
-		(unsigned char *(*)(const br_sslrec_out_class **,
-			int, unsigned, void *, size_t *))
-			&cbc_encrypt
+		&cbc_max_plaintext_wrapper,
+		&cbc_encrypt_wrapper
 	},
-	(void (*)(const br_sslrec_out_cbc_class **,
-		const br_block_cbcenc_class *, const void *, size_t,
-		const br_hash_class *, const void *, size_t, size_t,
-		const void *))
-		&out_cbc_init
+	&out_cbc_init_wrapper
 };
