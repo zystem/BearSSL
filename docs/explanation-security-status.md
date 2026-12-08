@@ -11,7 +11,7 @@
 - Test vectors: the key schedule and record protection against RFC 8448; the client handshake replayed against RFC 8448's trace, including the HelloRetryRequest trace.
 - Interop: OpenSSL, GnuTLS, Go, grpc-go, nim-grpc, both roles, with mutual TLS, HelloRetryRequest, KeyUpdate and resumption.
 - Mutation checks: wrong labels and wrong contexts were put in on purpose to see that a test fails.
-- Sanitizers: AddressSanitizer and UndefinedBehaviorSanitizer (the alignment check off) on the unit tests and the interop runs, with leak detection since 2026-12-05.
+- Sanitizers: AddressSanitizer and UndefinedBehaviorSanitizer on the unit tests and the interop runs, with leak detection since 2026-12-05 and with the alignment and function-type checks since 2026-12-07.
 - Fuzzing: libFuzzer on the client and server engines with a build in which the cryptographic checks are off (so the fuzzer reaches the parser). 24 hour runs found nothing, the last one, of commit `0302fe3`, finished on 2026-11-30 ([testing](testing.md)).
 
 ## What is known to be missing

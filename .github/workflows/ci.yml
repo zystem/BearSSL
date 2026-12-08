@@ -120,8 +120,9 @@ jobs:
       - name: Run the tests with gcov and add up the lines and branches
         run: MIN=80 MIN13=90 MINB13=65 sh test/coverage.sh
 
-  # the same unit tests with AddressSanitizer and UndefinedBehaviorSanitizer
-  # (the alignment check is off: BearSSL does some unaligned reads on purpose)
+  # the same unit tests with AddressSanitizer and UndefinedBehaviorSanitizer,
+  # every check of UBSan on: gcc, and clang with the function-type check
+  # (a call through a pointer to another function type)
   sanitizers:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -137,7 +138,7 @@ jobs:
       - name: Build
         run: |
           make -j"$(nproc)" CC=gcc \
-            CFLAGS="-W -Wall -g -O1 -fPIC -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined" \
+            CFLAGS="-W -Wall -g -O1 -fPIC -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
             LDFLAGS="-fsanitize=address,undefined" LDDLLFLAGS="-shared -fsanitize=address,undefined"
       - name: Unit tests
         env:
@@ -145,6 +146,17 @@ jobs:
         run: |
           build/testcrypto all
           build/testx509
+      - name: Build with clang, function-type check on
+        run: |
+          make -j"$(nproc)" BUILD=build-clang CC=clang-18 LD=clang-18 LDDLL=clang-18 \
+            CFLAGS="-W -Wall -g -O1 -fPIC -fno-omit-frame-pointer -fsanitize=address,undefined,function -fno-sanitize-recover=undefined" \
+            LDFLAGS="-fsanitize=address,undefined,function" LDDLLFLAGS="-shared -fsanitize=address,undefined,function"
+      - name: Unit tests (clang)
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+        run: |
+          build-clang/testcrypto all
+          build-clang/testx509
 
   # the other implementations: GnuTLS and Go as peers (46 cases, both roles; a missing peer or a wrong number of cases fails)
   interop:

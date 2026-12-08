@@ -75,7 +75,7 @@ The figures above are of the revision of that day; the contexts have grown since
 
 ## Sanitizers
 
-AddressSanitizer + UndefinedBehaviorSanitizer (alignment and function-type checks off; upstream loads unaligned words by design and fills its vtables with function pointer casts) on the unit tests and on the interop scripts: clean. An ASan binary built with an old libasan crashes at start now and then when `/proc/sys/vm/mmap_rnd_bits` is above 28; the runs here had it at 28 or checked it first. Alignment check: not run.
+AddressSanitizer + UndefinedBehaviorSanitizer on the unit tests and on the interop scripts: clean. Until 2026-12-07 the alignment and function-type checks were off, because upstream loads unaligned words and fills its vtables with casts of function pointers; both were mended then (`CHANGELOG.md`) and the checks are on in CI (gcc; clang with `-fsanitize=function`) and in the fuzz build. An ASan binary built with an old libasan crashes at start now and then when `/proc/sys/vm/mmap_rnd_bits` is above 28; the runs here had it at 28 or checked it first.
 
 Run on 2026-11-27 after the alerts for TLS 1.3 errors ([conformance.md](conformance.md)), Linux x86-64: `testcrypto all` and `testx509`, also under AddressSanitizer + UndefinedBehaviorSanitizer (clang 18, exit 0); `interop_openssl13.sh`; `interop_server13.sh`, 46 cases; `tlsfuzzer/run.sh` three times (ok); both fuzz targets for 2 minutes with 4 workers each (no artifact).
 
@@ -210,7 +210,7 @@ Not measured: software AES against hardware AES; throughput; latency over a netw
 
 ## Not run
 
-`tlsfuzzer` against the client and conformance suites other than `tlsfuzzer`; non-OpenSSL HelloRetryRequest cookie; fuzzing of the TLS 1.2 handshake beyond its unprotected messages; servers other than OpenSSL, GnuTLS, Go and grpc-go; timing-leak measurements; interop on platforms other than Linux x86-64; builds with the alignment sanitizer; a byte-for-byte replay of the server side of RFC 8448 (the signature salt and the server random are random, so only the client side can be replayed).
+`tlsfuzzer` against the client and conformance suites other than `tlsfuzzer`; non-OpenSSL HelloRetryRequest cookie; fuzzing of the TLS 1.2 handshake beyond its unprotected messages; servers other than OpenSSL, GnuTLS, Go and grpc-go; timing-leak measurements; interop on platforms other than Linux x86-64; a byte-for-byte replay of the server side of RFC 8448 (the signature salt and the server random are random, so only the client side can be replayed).
 
 ## Documentation checks
 
