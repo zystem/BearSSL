@@ -72,9 +72,10 @@ jobs:
         run: |
           build/testcrypto all
           build/testx509
-      - name: Memory and speed of this machine (printed, not checked)
+      # The figures are printed, not compared with a limit; a build failure or a crash still
+      # fails the job.
+      - name: Memory and speed of this machine (printed; must build and run)
         if: matrix.native == 1
-        continue-on-error: true
         env:
           CC: ${{ matrix.cc }}
         run: |

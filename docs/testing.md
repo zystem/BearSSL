@@ -47,7 +47,7 @@ Run on 2026-11-21 after the fixes in [conformance.md](conformance.md): `testcryp
 
 ## Memory and speed
 
-`test/bench_resources.c` prints the sizes of the contexts, the stack of the deepest call of a handshake, and the speed of the record layer (the CI job `portability` prints the same on the other machines of GitHub; its output is not checked). Run on 2026-11-22 on the laptop (Linux x86-64, 13th Gen Intel Core i9, gcc 13.3, library at `-Os`, the program at `-O2`, one core, no other load):
+`test/bench_resources.c` prints the sizes of the contexts, the stack of the deepest call of a handshake, and the speed of the record layer (the CI job `portability` prints the same on the other machines of GitHub; the figures are not compared with a limit, but the job fails if the program does not build or run). Run on 2026-11-22 on the laptop (Linux x86-64, 13th Gen Intel Core i9, gcc 13.3, library at `-Os`, the program at `-O2`, one core, no other load):
 
 ```bash
 cc -O2 -Isrc -Iinc -Itest/fuzz test/bench_resources.c build/libbearssl.a -pthread -o bench_resources && taskset -c 3 ./bench_resources
