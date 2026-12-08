@@ -45,7 +45,13 @@ br_ssl_client_reset(br_ssl_client_context *cc,
 	size_t n;
 
 	br_ssl_engine_set_buffer(&cc->eng, NULL, 0, 0);
-	cc->eng.version_out = cc->eng.version_min;
+	/*
+	 * The record that carries the ClientHello has our minimum
+	 * version, but at most TLS 1.2: a record never says 0x0304
+	 * (legacy_record_version, RFC 9846, section 5.1).
+	 */
+	cc->eng.version_out = cc->eng.version_min > BR_TLS12
+		? BR_TLS12 : cc->eng.version_min;
 	if (!resume_session) {
 		br_ssl_client_forget_session(cc);
 	}

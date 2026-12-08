@@ -27,7 +27,7 @@ The profile functions (`br_ssl_client_init_full()`, `br_ssl_server_init_full_ec(
    ```
 
    `eng` is `&cc.eng` of the client context or `&sc.eng` of the server context. Call this before `br_ssl_client_reset()` or `br_ssl_server_reset()`.
-3. TLS 1.3 only: remove the TLS 1.2 suites and use `br_ssl_engine_set_versions(eng, BR_TLS13, BR_TLS13)`. A peer that offers only TLS 1.2 is then refused with `BR_ERR_UNSUPPORTED_VERSION` (3).
+3. TLS 1.3 only: remove the TLS 1.2 suites and use `br_ssl_engine_set_versions(eng, BR_TLS13, BR_TLS13)`. A peer that has only TLS 1.2 is then refused with a `protocol_version` alert (70): a server ends with `BR_ERR_SEND_FATAL_ALERT + 70` (582); a client ends with `BR_ERR_UNSUPPORTED_VERSION` (3) when the server answers with TLS 1.2, or with `BR_ERR_RECV_FATAL_ALERT + 70` (326) when the server sends the alert. Before 2026-12-08 a client with this setting could not connect at all, even to a TLS 1.3 server (see the changelog).
 
 ## What the profile must have
 
