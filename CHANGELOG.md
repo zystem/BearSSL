@@ -4,6 +4,10 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-08): the fuzzers know X25519MLKEM768
+- `test/fuzz`: the hybrid group is turned on by a bit of the configuration byte (`0x04` client, `0x40` server), and the seed generator makes 6 seeds per target with it, a HelloRetryRequest for it included ([docs/testing.md](docs/testing.md)).
+- `test/fuzz/build.sh` no longer compiles the files of `src/pq/mlkem-native/` one by one (they do not build alone): the fuzz build of `master` failed since the merge of the group. Run on 2026-12-08: seeds, fuzz build, both targets 3 minutes, no artifact. **Not run:** a long run.
+
 ### Added (2026-12-08): post-quantum key exchange X25519MLKEM768 (off by default)
 - TLS 1.3 group X25519MLKEM768 (`0x11EC`, RFC 10024): ML-KEM-768 and X25519. New `br_ssl_engine_set_tls13_mlkem768()` turns it on with a work area of `BR_SSL_TLS13_MLKEM768_WORK_LEN` bytes (18976) per connection; without the call nothing changes and the ML-KEM code is not linked. A client sends two shares (the hybrid one and X25519, same X25519 key); a server prefers the group and asks for it with a HelloRetryRequest when a client lists it without a share. `br_ssl_engine_get_ecdhe_curve()` returns `0x11EC` after such a handshake. `brssl client` and `server` have `-mlkem`. See [docs/howto-post-quantum.md](docs/howto-post-quantum.md).
 - ML-KEM-768 is mlkem-native v2.1.0 (portable C, `Apache-2.0 OR ISC OR MIT`), copied without change into `src/pq/mlkem-native/` (`src/pq/VERSION`); new header `bearssl_kem.h` (`br_mlkem768_*`). The structure `br_ssl_engine_context` is 40 bytes larger (new fields at its end); the handshake stack is 12416 bytes with the group (11904 without), measured with `test/bench_resources.c`.

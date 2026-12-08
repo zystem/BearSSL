@@ -9,6 +9,10 @@
  *
  * Bit 0x08 of the configuration byte limits the engine to TLS 1.2: that code
  * keeps its cryptography here, so only its unprotected messages are reached.
+ * The hybrid group X25519MLKEM768 is turned on by bit 0x04 for the client
+ * and by bit 0x40 for the server (each bit has another meaning in the other
+ * role). ML-KEM keeps its cryptography: a server needs a valid ML-KEM key
+ * from the input (the seeds have real ones).
  *
  * Input: one configuration byte, then the bytes that the peer sends, which
  * are fed to the engine as the TCP stream in chunks of a size chosen by the
@@ -98,6 +102,7 @@ static br_x509_knownkey_context kk;
 static unsigned char iobuf[BR_SSL_BUFSIZE_BIDI];
 static br_ssl_session_cache_lru lru;
 static unsigned char lru_buf[4096];
+static unsigned char hy_work[BR_SSL_TLS13_MLKEM768_WORK_LEN];
 
 static br_ssl_engine_context *
 setup(uint8_t cfg)
@@ -146,6 +151,13 @@ setup(uint8_t cfg)
 	br_ssl_engine_set_suites(eng, SUITES, sizeof SUITES / sizeof SUITES[0]);
 	br_ssl_engine_set_protocol_names(eng, PROTOS, 2);
 	br_ssl_engine_set_buffer(eng, iobuf, sizeof iobuf, 1);
+#ifdef FUZZ_CLIENT
+	if (cfg & 0x04) {
+#else
+	if (cfg & 0x40) {
+#endif
+		br_ssl_engine_set_tls13_mlkem768(eng, hy_work, sizeof hy_work);
+	}
 	eng->rng_os_rand_done = 1;
 	br_ssl_engine_inject_entropy(eng, seed, sizeof seed);
 #ifdef FUZZ_CLIENT

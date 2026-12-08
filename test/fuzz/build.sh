@@ -15,7 +15,8 @@ mkdir -p "$OUT/obj"
 export CC OUT
 FL="-g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=undefined -DBR_TLS13_FUZZ -Isrc -Iinc"
 export FL
-find src -name '*.c' | xargs -P 16 -I{} sh -c '
+# the copy of mlkem-native is built as one unit by src/pq/mlkem768.c
+find src -name '*.c' ! -path 'src/pq/mlkem-native/*' | xargs -P 16 -I{} sh -c '
 	f={}
 	o="$OUT/obj/$(echo "$f" | tr / _ | sed "s/\.c\$/.o/")"
 	if [ ! -f "$o" ] || [ "$f" -nt "$o" ] || [ -n "$(find inc src -name "*.h" -newer "$o" | head -1)" ]; then $CC $FL -c "$f" -o "$o"; fi'

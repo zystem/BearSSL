@@ -274,9 +274,32 @@ static br_ec_impl p256only;
 static br_ssl_session_cache_lru lru;
 static unsigned char lru_buf[4096];
 
+/*
+ * X25519MLKEM768: hy 1 turns it on in both engines; hy 2 too, but the
+ * client's first ML-KEM key pair fails, so that it lists the group without a
+ * share and the server asks for it with a HelloRetryRequest.
+ */
+static unsigned char hy_work_c[BR_SSL_TLS13_MLKEM768_WORK_LEN];
+static unsigned char hy_work_s[BR_SSL_TLS13_MLKEM768_WORK_LEN];
+static int hy_calls;
+
+static int
+hy_keygen_fail_once(void *work, size_t work_len,
+	void *pk, void *sk, const void *seed)
+{
+	if (hy_calls ++ == 0) {
+		return 0;
+	}
+	return br_mlkem768_keygen(work, work_len, pk, sk, seed);
+}
+
+static const br_tls13_kem_class hy_fail_once = {
+	&hy_keygen_fail_once, &br_mlkem768_encaps, &br_mlkem768_decaps
+};
+
 static void
-run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
-	int resume)
+run_hy(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
+	int resume, int hy)
 {
 	int tls12 = suites[0] >> 8 != 0x13;
 	br_ssl_engine_context *ce = &cc.eng, *se = &sc.eng;
@@ -319,6 +342,14 @@ run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 	}
 	br_ssl_engine_set_buffer(ce, ibuf1, sizeof ibuf1, 1);
 	br_ssl_engine_set_buffer(se, ibuf2, sizeof ibuf2, 1);
+	if (hy) {
+		br_ssl_engine_set_tls13_mlkem768(ce, hy_work_c, sizeof hy_work_c);
+		br_ssl_engine_set_tls13_mlkem768(se, hy_work_s, sizeof hy_work_s);
+		if (hy == 2) {
+			hy_calls = 0;
+			ce->tls13_kem = &hy_fail_once;
+		}
+	}
 	ce->rng_os_rand_done = 1;
 	se->rng_os_rand_done = 1;
 	br_ssl_engine_inject_entropy(ce, seed, 32);
@@ -427,6 +458,13 @@ run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 		fprintf(stderr, "%s %d: the session was not resumed\n", dir, num);
 		exit(1);
 	}
+	if (hy && (br_ssl_engine_get_ecdhe_curve(ce) != 0x11EC
+		|| (hy == 2) != (ce->tls13_hrr == 2)))
+	{
+		fprintf(stderr, "%s %d: X25519MLKEM768 was not used as asked\n",
+			dir, num);
+		exit(1);
+	}
 	/* the key update seed: a KeyUpdate record from each side is made by
 	   the fuzzer from the mutation of the application records */
 	for (u = 0; u < 2; u ++) {
@@ -434,9 +472,15 @@ run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 		unsigned char cfg = (unsigned char)(0x01 | (mtls ? 0x02 : 0)
 			| (resume ? 0x40 : 0) | (tls12 ? 0x08 : 0));
 
-		snprintf(name, sizeof name, "%s/%s/seed-%d%s%s%s", dir,
+		/* the hybrid group: 0x04 for the client, 0x40 for the
+		   server (see fuzz_tls13.c) */
+		if (hy) {
+			cfg |= u ? 0x40 : 0x04;
+		}
+		snprintf(name, sizeof name, "%s/%s/seed-%d%s%s%s%s", dir,
 			u ? "server" : "client", num, mtls ? "-mtls" : "",
-			hrr ? "-hrr" : "", resume ? "-resume" : "");
+			hrr ? "-hrr" : "", resume ? "-resume" : "",
+			hy == 1 ? "-mlkem" : hy == 2 ? "-mlkem-hrr" : "");
 		f = fopen(name, "wb");
 		if (f == NULL) {
 			perror(name);
@@ -446,6 +490,13 @@ run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 		fwrite(s->buf, 1, tls12 ? unprotected_len(s) : s->len, f);
 		fclose(f);
 	}
+}
+
+static void
+run(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
+	int resume)
+{
+	run_hy(dir, num, suites, mtls, hrr, resume, 0);
 }
 
 int
@@ -499,5 +550,13 @@ main(int argc, char **argv)
 		run(argv[1], 4, SUITES4, m, 0, 0);
 		run(argv[1], 5, SUITES5, m, 0, 0);
 	}
+	/* X25519MLKEM768: each suite; with client authentication; with a
+	   resumption; with a HelloRetryRequest for the group */
+	for (i = 0; i < 3; i ++) {
+		run_hy(argv[1], i + 1, su[i], 0, 0, 0, 1);
+	}
+	run_hy(argv[1], 1, SUITES1, 1, 0, 0, 1);
+	run_hy(argv[1], 1, SUITES1, 0, 0, 1, 1);
+	run_hy(argv[1], 1, SUITES1, 0, 0, 0, 2);
 	return 0;
 }
