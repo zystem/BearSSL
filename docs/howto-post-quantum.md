@@ -1,0 +1,59 @@
+# How to turn on post-quantum key exchange (X25519MLKEM768)
+
+*Kind: how-to.* One task: make a TLS 1.3 client or server use the hybrid group X25519MLKEM768, so that traffic recorded today cannot be decrypted later with a quantum computer.
+
+## What it is
+
+X25519MLKEM768 (group `0x11EC`, RFC 10024) mixes two key exchanges: ML-KEM-768 (FIPS 203) and X25519. The connection is safe while either of them is unbroken. Only the key exchange changes: the certificates and signatures stay ECDSA or RSA, which a quantum computer could forge later, but not use to decrypt what was recorded.
+
+It is **off by default**. It costs, per connection, a work area of `BR_SSL_TLS13_MLKEM768_WORK_LEN` bytes (18976) that you give, about 0.5 kB more stack in the handshake, about 14 kB of code (gcc `-Os`, x86-64), and a ClientHello that is 1.2 kB longer. A program that does not turn it on does not link the ML-KEM code (`test/pq_check.py` checks this).
+
+## Steps
+
+1. Enable TLS 1.3 first ([howto-enable-tls13.md](howto-enable-tls13.md)). The EC implementation must have X25519 (the full profiles have it).
+2. After the profile function and before `br_ssl_client_reset()` or `br_ssl_server_reset()`, give the engine a work area:
+
+   ```c
+   static unsigned char pq_work[BR_SSL_TLS13_MLKEM768_WORK_LEN];
+
+   if (!br_ssl_engine_set_tls13_mlkem768(eng, pq_work, sizeof pq_work)) {
+       /* NULL or too small: the group is off */
+   }
+   ```
+
+   The work area belongs to that connection (one per connection; any alignment) until the engine is reset or freed. It holds secret values during the handshake and is cleared after it, also after a failure. A reset keeps the setting; `br_ssl_engine_set_tls13_mlkem768(eng, NULL, 0)` turns it off.
+3. Check what was chosen after the handshake: `br_ssl_engine_get_ecdhe_curve(eng)` returns `0x11EC` (4588) for the hybrid group.
+
+With `brssl`, add `-mlkem` to `client` or `server` (with `-vmax tls13`):
+
+```sh
+build/brssl server -cert c.pem -key k.pem -vmax tls13 -mlkem
+build/brssl client 127.0.0.1:4433 -sni localhost -CA c.pem -vmax tls13 -mlkem
+```
+
+Both print, among the other lines (cut here):
+
+```text
+   version:               TLS 1.3
+   ECDHE curve:           X25519MLKEM768
+```
+
+## What each side does
+
+- **Client**: sends two key shares, X25519MLKEM768 and X25519 (the same X25519 key in both), and lists X25519MLKEM768 first in `supported_groups`. A server without the group picks X25519 without an extra round trip. If the server asks for the group with a HelloRetryRequest, the second ClientHello has only that share.
+- **Server**: prefers the group to any other share. A client that lists it but sent no share for it gets a HelloRetryRequest for it (one round trip more; a client that wants post-quantum protection lists it). A client that does not list it gets X25519 or another curve, as before.
+- **Errors**: a server sends `illegal_parameter` (47) for a client's ML-KEM key that fails the check of FIPS 203, section 7.2, and for a share of the wrong length. A client refuses a share of the wrong length, and the group from a server when it did not offer it, with `BR_ERR_BAD_PARAM`.
+- **Resumption** with a ticket (`psk_dhe_ke`) uses the group too.
+
+## Where the code comes from
+
+ML-KEM-768 is [mlkem-native](https://github.com/pq-code-package/mlkem-native) v2.1.0, portable C only (no assembly), copied without change into `src/pq/mlkem-native/` (`src/pq/VERSION` says from where; `test/pq_check.py` compares the files with their checksums). Its settings are in `src/pq/mlkem_config.h`; the functions are in `inc/bearssl_kem.h` (`br_mlkem768_keygen()`, `br_mlkem768_encaps()`, `br_mlkem768_decaps()`, `br_mlkem768_check_public()`).
+
+## What was and was not checked
+
+Run on 2026-12-08 (Linux x86-64, gcc 13.3, clang 18, Go 1.24.2):
+
+- `testcrypto MLKEM768`: the key pair from a seed, a ciphertext of Go's `crypto/mlkem` and the reverse match Go; a changed ciphertext gives another secret; a key with a coefficient ≥ q is refused; a small work area fails; the work area is cleared.
+- `testcrypto TLS13_HYBRID`: both sides, one side only, a HelloRetryRequest for the group, a resumption, a key that is not valid (alert 47); the work areas are cleared.
+- `test/interop_mlkem.py`: Go's `crypto/tls` in both roles, 8 cases (Go set to the hybrid group only, so a handshake that works used it; our side without it is refused).
+- **Not run:** the NIST ACVP vectors; constant time of the ML-KEM code (valgrind is not installed; the portable C of mlkem-native has no proof of constant time); 32-bit, ARM, Windows; OpenSSL 3.5 and other peers; a long fuzz run with the hybrid group; tlsfuzzer's ML-KEM scripts.

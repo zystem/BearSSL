@@ -32,6 +32,7 @@
 #include "bearssl_hash.h"
 #include "bearssl_hmac.h"
 #include "bearssl_prf.h"
+#include "bearssl_kem.h"
 #include "bearssl_rand.h"
 #include "bearssl_tls13.h"
 #include "bearssl_x509.h"
@@ -886,6 +887,22 @@ typedef struct {
 #define BR_MAX_CIPHER_SUITES   48
 #endif
 
+
+/**
+ * \brief The ML-KEM functions of the hybrid group X25519MLKEM768 (set
+ * by `br_ssl_engine_set_tls13_mlkem768()`; the engine calls them through
+ * these pointers, so that a program that does not turn the group on does
+ * not link ML-KEM).
+ */
+typedef struct {
+	int (*keygen)(void *work, size_t work_len,
+		void *pk, void *sk, const void *seed);
+	int (*encaps)(void *work, size_t work_len,
+		void *ct, void *ss, const void *pk, const void *coins);
+	int (*decaps)(void *work, size_t work_len,
+		void *ss, const void *ct, const void *sk);
+} br_tls13_kem_class;
+
 /**
  * \brief Context structure for SSL engine.
  *
@@ -1208,6 +1225,16 @@ typedef struct {
 	unsigned char tls13_tee;
 	uint16_t tls13_tee_len;
 	unsigned char tls13_tee_buf[400];
+
+	/*
+	 * X25519MLKEM768 (off unless br_ssl_engine_set_tls13_mlkem768()
+	 * was called): the ML-KEM functions, the work area that the
+	 * application gave, and the state of the hybrid group in this
+	 * handshake (flags, see inner.h).
+	 */
+	const br_tls13_kem_class *tls13_kem;
+	unsigned char *tls13_hy_buf;
+	unsigned char tls13_hy;
 
 	unsigned char *hbuf_in, *hbuf_out, *saved_hbuf_out;
 	size_t hlen_in, hlen_out;
@@ -2236,6 +2263,38 @@ br_ssl_engine_set_tls13_key_update_interval(br_ssl_engine_context *cc,
 }
 
 /**
+ * \brief Length of the work area for X25519MLKEM768 (bytes): the
+ * shares of ML-KEM, the secret key of the client and the work area of
+ * ML-KEM-768 (about 19 kB).
+ */
+#define BR_SSL_TLS13_MLKEM768_WORK_LEN   (1216 + 2400 + BR_MLKEM768_WORK_LEN)
+
+/**
+ * \brief Turn on the hybrid key exchange X25519MLKEM768 (TLS 1.3, group
+ * 0x11EC, RFC 10024).
+ *
+ * It is off by default. When it is on, a client offers two key shares
+ * (X25519MLKEM768 and X25519, with the same X25519 key), and a server
+ * prefers it: a client that lists it but sent no share for it gets a
+ * HelloRetryRequest. It needs X25519 in the EC implementation; without
+ * it, the group is not used.
+ *
+ * `work` (`BR_SSL_TLS13_MLKEM768_WORK_LEN` bytes, any alignment) belongs
+ * to the connection until the engine is reset or freed; it holds secret
+ * values during the handshake and is cleared after it. `work` NULL turns
+ * the group off.
+ *
+ * \param cc         engine context.
+ * \param work       work area (or NULL).
+ * \param work_len   its length.
+ * \return  1 if the group is on, 0 if it is off (`work` NULL or too
+ * small).
+ */
+int br_ssl_engine_set_tls13_mlkem768(br_ssl_engine_context *cc,
+	void *work, size_t work_len);
+
+
+/**
  * \brief Get the signature algorithms that the TLS 1.3 peer accepts in
  * certificates.
  *
@@ -2321,7 +2380,8 @@ br_ssl_engine_tls13_ticket_count(const br_ssl_engine_context *cc)
  * defined during the course of the handshake, when the ServerKeyExchange
  * is sent (on the server) or received (on the client). If the
  * cipher suite does not use ECDHE (e.g. static ECDH, or RSA key
- * exchange), then this value is indeterminate.
+ * exchange), then this value is indeterminate. After a TLS 1.3
+ * handshake with X25519MLKEM768, it is 0x11EC (4588).
  *
  * @param cc   SSL engine context.
  * @return  the ECDHE curve identifier.
@@ -2329,7 +2389,8 @@ br_ssl_engine_tls13_ticket_count(const br_ssl_engine_context *cc)
 static inline int
 br_ssl_engine_get_ecdhe_curve(br_ssl_engine_context *cc)
 {
-	return cc->ecdhe_curve;
+	/* 0x10: the handshake used X25519MLKEM768 (see inner.h) */
+	return (cc->tls13_hy & 0x10) ? 0x11EC : cc->ecdhe_curve;
 }
 
 /**

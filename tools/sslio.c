@@ -463,9 +463,15 @@ run_ssl_engine(br_ssl_engine_context *cc, unsigned long fd, unsigned flags)
 				cc->session.cipher_suite, csn, sizeof csn);
 			fprintf(stderr, "   cipher suite:          %s\n", csn);
 			if (uses_ecdhe(cc->session.cipher_suite)) {
-				get_curve_name_ext(
-					br_ssl_engine_get_ecdhe_curve(cc),
-					csn, sizeof csn);
+				if (br_ssl_engine_get_ecdhe_curve(cc)
+					== 0x11EC)
+				{
+					strcpy(csn, "X25519MLKEM768");
+				} else {
+					get_curve_name_ext(
+						br_ssl_engine_get_ecdhe_curve(cc),
+						csn, sizeof csn);
+				}
 				fprintf(stderr,
 					"   ECDHE curve:           %s\n", csn);
 			}

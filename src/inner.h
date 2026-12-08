@@ -2347,6 +2347,58 @@ int br_ssl_engine_tls13_hs_keys(br_ssl_engine_context *cc);
 int br_ssl_engine_tls13_srv_ecdh(br_ssl_engine_context *cc);
 
 /*
+ * X25519MLKEM768 (group 0x11EC). The work area of the application
+ * (tls13_hy_buf) holds, at these offsets:
+ *   HY_SHARE  client: our public key (1184), then the server's
+ *             ciphertext (1088); server: the client's public key (1184)
+ *   HY_SK     client: our secret key (2400); server: our ciphertext
+ *             (1088), then the shared secret of ML-KEM (32)
+ *   HY_WORK   the work area of ML-KEM-768
+ * The X25519 half uses the ECDH fields (tls13_priv, tls13_pub,
+ * ecdhe_point), with curve 29. tls13_hy has these flags:
+ *   OFFERED   client: our ClientHello has the hybrid share
+ *   CHOSEN    both: the group of this handshake, the peer's share read
+ *   PEER      server: the client lists the group in supported_groups
+ *   HRR       server: our HelloRetryRequest asked for it; client: the
+ *             server's asked for it (our second ClientHello has only it)
+ *   USED      the handshake used the group (kept after the handshake)
+ */
+#define BR_TLS13_GROUP_X25519MLKEM768   0x11EC
+#define BR_TLS13_HY_SHARE     0
+#define BR_TLS13_HY_SK        1216
+#define BR_TLS13_HY_SS        (BR_TLS13_HY_SK + BR_MLKEM768_CT_LEN)
+#define BR_TLS13_HY_WORK      (1216 + 2400)
+#define BR_TLS13_HY_OFFERED   0x01
+#define BR_TLS13_HY_CHOSEN    0x02
+#define BR_TLS13_HY_PEER      0x04
+#define BR_TLS13_HY_HRR       0x08
+#define BR_TLS13_HY_USED      0x10
+
+/*
+ * Whether the hybrid group can be used now: turned on, and X25519 in the
+ * EC implementation.
+ */
+int br_ssl_engine_tls13_hy_on(const br_ssl_engine_context *cc);
+
+/*
+ * Client: make the ML-KEM key pair of the hybrid share (after the X25519
+ * key share was made). Returns 1 if the share is offered.
+ */
+int br_ssl_engine_tls13_hy_keygen(br_ssl_engine_context *cc);
+
+/*
+ * Server: encapsulate to the client's ML-KEM key (before the ServerHello).
+ * Returns 0, or an error code (a public key that is not valid).
+ */
+int br_ssl_engine_tls13_hy_encaps(br_ssl_engine_context *cc);
+
+/*
+ * Clear the work area of the hybrid group, and its state (but the USED
+ * flag, which the engine reset clears).
+ */
+void br_ssl_engine_tls13_hy_wipe(br_ssl_engine_context *cc);
+
+/*
  * Set 'len' bytes to zero, with writes that the compiler may not remove
  * (for a secret in an object that is about to go out of scope or to be
  * reused; a plain memset() there is a dead store that optimisation drops).

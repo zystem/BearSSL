@@ -17,7 +17,7 @@ func main() {
 	cert := flag.String("cert", "", "client certificate")
 	key := flag.String("key", "", "client key")
 	alpn := flag.String("alpn", "", "ALPN protocol")
-	curves := flag.String("curve", "", "single curve: x25519,p256,p384,p521")
+	curves := flag.String("curve", "", "single curve: x25519,p256,p384,p521,mlkem (X25519MLKEM768); none: Go's default")
 	suite := flag.String("suite", "", "aes128|aes256|chacha")
 	resume := flag.Bool("resume", false, "connect twice and check that the second connection resumes")
 	flag.Parse()
@@ -48,6 +48,11 @@ func main() {
 		cfg.CurvePreferences = []tls.CurveID{tls.CurveP384}
 	case "p521":
 		cfg.CurvePreferences = []tls.CurveID{tls.CurveP521}
+	case "mlkem":
+		cfg.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+	case "x25519,mlkem":
+		// a share for X25519 only, both in supported_groups
+		cfg.CurvePreferences = []tls.CurveID{tls.X25519, tls.X25519MLKEM768}
 	}
 	_ = suite // Go does not let a client choose TLS 1.3 suites
 	if *resume {

@@ -560,7 +560,9 @@ cc: set-max-frag-len ( len -- ) {
 		read16 dup 32 < if
 			1 swap << addr-curves get32 or addr-curves set32
 		else
-			drop
+			0x11EC = if
+				addr-tls13_hy get8 4 or addr-tls13_hy set8
+			then
 		then
 	repeat
 	close-elt
@@ -859,7 +861,18 @@ cc: tls13-srv-make-ticket ( -- len ) {
 	begin dup while
 		read16 { group }
 		read16 { klen }
-		addr-ecdhe_point_len get8 0=
+		group 0x11EC = tls13-hy-on? and if
+			\ X25519MLKEM768: preferred to any other share (it
+			\ replaces one that was kept); the ML-KEM key, then the
+			\ X25519 key (the ECDHE curve and point).
+			addr-tls13_hy get8 2 and if 47 fail-alert then
+			klen 1216 <> if 47 fail-alert then
+			0 1184 read-hy-blob
+			29 addr-ecdhe_curve set8
+			32 addr-ecdhe_point_len set8
+			addr-ecdhe_point 32 read-blob
+			addr-tls13_hy get8 2 or addr-tls13_hy set8
+		else addr-ecdhe_point_len get8 0=
 		group 32 < and
 		if
 			1 group << supported-curves and if
@@ -874,7 +887,7 @@ cc: tls13-srv-make-ticket ( -- len ) {
 			then
 		else
 			klen skip-blob
-		then
+		then then
 	repeat
 	close-elt
 	close-elt ;
@@ -915,12 +928,26 @@ cc: tls13-srv-make-ticket ( -- len ) {
 		0 addr-tls13_authed set8
 		addr-hashes get32 tls13-srv-choose ifnot 40 fail-alert then
 	then
+	addr-tls13_hy get8 { hy }
+	\ X25519MLKEM768: a client that lists it but sent no share for it
+	\ is asked for it (HelloRetryRequest), once.
+	tls13-hy-on? hy 4 and 0<> and hy 2 and 0= and
+	addr-tls13_hrr get8 0= and if
+		0 addr-ecdhe_point_len set8
+		255 addr-tls13_hrr_group set8
+		hy 8 or addr-tls13_hy set8
+		ret
+	then
 	addr-ecdhe_point_len get8 if
 		\ After a HelloRetryRequest, the share must be for the group
 		\ that we asked for.
 		addr-tls13_hrr get8 if
-			addr-ecdhe_curve get8 addr-tls13_hrr_group get8 <> if
-				47 fail-alert
+			hy 8 and if
+				hy 2 and ifnot 47 fail-alert then
+			else
+				addr-ecdhe_curve get8 addr-tls13_hrr_group get8 <> if
+					47 fail-alert
+				then
 			then
 		then
 		0 addr-tls13_hrr_group set8
@@ -949,6 +976,8 @@ cc: tls13-srv-make-ticket ( -- len ) {
 	0 addr-tls13_binder_len set8
 	0 addr-tls13_peer_cert_algs set32
 	0 addr-tls13_chx set8
+	\ the hybrid group: only the mark of our HelloRetryRequest is kept
+	addr-tls13_hy get8 8 and addr-tls13_hy set8
 
 	\ Get maximum protocol version from client.
 	read16 dup { client-version-max } addr-client_max_version set16
@@ -1769,10 +1798,11 @@ cc: verify-CV-sig ( sig-len -- err ) {
 \ echoed; extensions supported_versions and key_share.
 : write-ServerHello13 ( -- )
 	addr-tls13_pub_len get8 { plen }
+	addr-tls13_hy get8 2 and if 1088 else 0 then { hylen }
 	addr-session_id_len get8 { idlen }
 	addr-tls13_resumed get8 2 = if 6 else 0 then { pskext }
 	2 write8
-	54 idlen + plen + pskext + write24
+	54 idlen + plen + hylen + pskext + write24
 	0x0303 write16
 	addr-server_random 32 mkrand
 	addr-server_random 32 write-blob
@@ -1780,11 +1810,18 @@ cc: verify-CV-sig ( sig-len -- err ) {
 	addr-session_id idlen write-blob
 	addr-cipher_suite get16 write16
 	0 write8
-	plen 14 + pskext + write16
+	plen hylen + 14 + pskext + write16
 	0x002B write16 2 write16 0x0304 write16
-	0x0033 write16 plen 4 + write16
-	addr-tls13_curve get8 write16
-	plen write16
+	0x0033 write16 plen hylen + 4 + write16
+	hylen if
+		\ X25519MLKEM768: the ciphertext, then our X25519 key
+		0x11EC write16
+		plen hylen + write16
+		1216 hylen write-hy-blob
+	else
+		addr-tls13_curve get8 write16
+		plen write16
+	then
 	addr-tls13_pub plen write-blob
 	pskext if
 		0x0029 write16 2 write16 addr-tls13_psk_idx get8 write16
@@ -1805,7 +1842,11 @@ cc: verify-CV-sig ( sig-len -- err ) {
 	12 write16
 	0x002B write16 2 write16 0x0304 write16
 	0x0033 write16 2 write16
-	addr-tls13_hrr_group get8 write16 ;
+	addr-tls13_hy get8 8 and if
+		0x11EC write16
+	else
+		addr-tls13_hrr_group get8 write16
+	then ;
 
 \ Write EncryptedExtensions: the maximum fragment length (if the client
 \ asked for one) and the selected protocol name.
@@ -1957,6 +1998,11 @@ cc: verify-CV-sig ( sig-len -- err ) {
 	\ The client's share must be a valid point (and not a point of small
 	\ order for X25519): illegal_parameter, before anything is sent.
 	tls13-srv-ecdh if 47 fail-alert then
+	\ X25519MLKEM768: the client's ML-KEM key must be valid
+	\ (FIPS 203, section 7.2): illegal_parameter.
+	addr-tls13_hy get8 2 and if
+		tls13-hy-encaps if 47 fail-alert then
+	then
 	write-ServerHello13
 	flush-record
 	addr-session_id_len get8 addr-tls13_hrr get8 0= and if

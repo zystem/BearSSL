@@ -38,6 +38,8 @@ jobs:
         run: sh test/fuzz/mkseeds.sh
       - name: Coding standard of the files this fork added
         run: sh test/style_check.sh
+      - name: The copy of mlkem-native, and no ML-KEM code without the call (JUnit XML)
+        run: python3 -I test/pq_check.py -o pq_check.xml
 
   # other machines of GitHub: aarch64 (native), macOS on Apple silicon, x86 32 bit,
   # and a big-endian 64 bit machine (s390x, run in an emulator, so only the
@@ -173,6 +175,8 @@ jobs:
       - run: make -j"$(nproc)"
       - name: Interoperability with OpenSSL, GnuTLS and Go
         run: REQUIRE="openssl gnutls go" EXPECT=46 sh test/interop_server13.sh
+      - name: X25519MLKEM768 against Go, both roles (JUnit XML)
+        run: python3 -I test/interop_mlkem.py -o interop_mlkem.xml
 
   # the committed handshake code must be what the T0 sources give
   t0:

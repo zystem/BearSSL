@@ -181,6 +181,7 @@ coresrc=" \
 	src/kdf/shake.c \
 	src/mac/hmac.c \
 	src/mac/hmac_ct.c \
+	src/pq/mlkem768.c \
 	src/rand/aesctr_drbg.c \
 	src/rand/hmac_drbg.c \
 	src/rand/sysrng.c \
@@ -263,6 +264,7 @@ coresrc=" \
 	src/ssl/ssl_engine_default_ec.c \
 	src/ssl/ssl_engine_default_ecdsa.c \
 	src/ssl/ssl_engine_default_rsavrfy.c \
+	src/ssl/ssl_engine_mlkem.c \
 	src/ssl/ssl_hashes.c \
 	src/ssl/ssl_hs_client.c \
 	src/ssl/ssl_hs_server.c \
@@ -391,6 +393,7 @@ headerspub=" \
 	inc/bearssl_hash.h \
 	inc/bearssl_hmac.h \
 	inc/bearssl_kdf.h \
+	inc/bearssl_kem.h \
 	inc/bearssl_pem.h \
 	inc/bearssl_prf.h \
 	inc/bearssl_rand.h \
@@ -401,7 +404,8 @@ headerspub=" \
 # Private header files.
 headerspriv=" \
 	src/config.h \
-	src/inner.h"
+	src/inner.h \
+	src/pq/mlkem_config.h"
 
 # Header files for the 'brssl' command-line tool.
 headerstools=" \

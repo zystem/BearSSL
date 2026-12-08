@@ -15,6 +15,7 @@
 | `-alpn` | none | May be repeated; `-strictalpn` (server) refuses a client that shares no name (alert 120). |
 | `-CA` (server) | none | Asks the client for a certificate and trusts these anchors. Without `-anon_ok` a client with no certificate is refused (`BR_ERR_NO_CLIENT_AUTH`). |
 | `-cert`, `-key` (client) | none | The client's certificate chain and key for mutual TLS. ECDSA P-256/384/521 and RSA keys work with TLS 1.3. |
+| `-mlkem` | off | TLS 1.3: turn on the hybrid post-quantum group X25519MLKEM768 (0x11EC). A client sends two key shares (X25519MLKEM768 and X25519); a server prefers it and asks a client that lists it without a share with a HelloRetryRequest. The output shows `ECDHE curve: X25519MLKEM768`. A program calls `br_ssl_engine_set_tls13_mlkem768()` ([howto](howto-post-quantum.md)). |
 | changing a setting | takes effect for the next process | The tool has no reload. |
 
 ## Exit status and errors
@@ -37,6 +38,7 @@ options:
    -cert file      set client certificate chain
    -key file       set client private key (for certificate authentication)
    -nostaticecdh   prohibit full-static ECDH (client certificate)
+   -mlkem          offer X25519MLKEM768 (TLS 1.3, with -vmax tls13)
    -list           list supported names (protocols, algorithms...)
    -vmin name      set minimum supported version (default: TLS-1.2)
    -vmax name      set maximum supported version (default: TLS-1.2)
@@ -76,6 +78,7 @@ options:
    -cbhash         test hashing in policy callback
    -serverpref     enforce server's preferences for cipher suites
    -noreneg        prohibit renegotiations
+   -mlkem          accept and prefer X25519MLKEM768 (TLS 1.3)
    -alpn name      add protocol name to list of protocols (ALPN extension)
    -strictalpn     fail on ALPN mismatch
 ```

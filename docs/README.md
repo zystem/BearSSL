@@ -4,6 +4,7 @@
 |---|---|---|
 | [../README.md](../README.md) | overview and tutorial | what it is, when not to use it, the one-minute try-it |
 | [howto-enable-tls13.md](howto-enable-tls13.md) | how-to | turn TLS 1.3 on in your program |
+| [howto-post-quantum.md](howto-post-quantum.md) | how-to | turn on the post-quantum key exchange X25519MLKEM768 |
 | [howto-mutual-tls.md](howto-mutual-tls.md) | how-to | client certificates |
 | [howto-resumption.md](howto-resumption.md) | how-to | session tickets |
 | [reference-brssl.md](reference-brssl.md) | reference | `brssl` options and defaults (usage text is checked by a test) |

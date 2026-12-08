@@ -572,6 +572,8 @@ usage_client(void)
 	fprintf(stderr,
 "   -nostaticecdh   prohibit full-static ECDH (client certificate)\n");
 	fprintf(stderr,
+"   -mlkem          offer X25519MLKEM768 (TLS 1.3, with -vmax tls13)\n");
+	fprintf(stderr,
 "   -list           list supported names (protocols, algorithms...)\n");
 	fprintf(stderr,
 "   -vmin name      set minimum supported version (default: TLS-1.2)\n");
@@ -625,6 +627,7 @@ do_client(int argc, char *argv[])
 	size_t chain_len;
 	private_key *sk;
 	int nostaticecdh;
+	int mlkem;
 	unsigned char *iobuf;
 	size_t iobuf_len;
 	size_t minhello_len;
@@ -651,6 +654,7 @@ do_client(int argc, char *argv[])
 	chain_len = 0;
 	sk = NULL;
 	nostaticecdh = 0;
+	mlkem = 0;
 	iobuf = NULL;
 	iobuf_len = 0;
 	minhello_len = (size_t)-1;
@@ -768,6 +772,8 @@ do_client(int argc, char *argv[])
 			}
 		} else if (eqstr(arg, "-nostaticecdh")) {
 			nostaticecdh = 1;
+		} else if (eqstr(arg, "-mlkem")) {
+			mlkem = 1;
 		} else if (eqstr(arg, "-list")) {
 			list_names();
 			goto client_exit;
@@ -1176,6 +1182,13 @@ do_client(int argc, char *argv[])
 	}
 
 	br_ssl_engine_set_buffer(&cc.eng, iobuf, iobuf_len, bidi);
+	if (mlkem) {
+		static unsigned char mlkem_work[
+			BR_SSL_TLS13_MLKEM768_WORK_LEN];
+
+		br_ssl_engine_set_tls13_mlkem768(&cc.eng,
+			mlkem_work, sizeof mlkem_work);
+	}
 	br_ssl_client_reset(&cc, sni, 0);
 
 	/*

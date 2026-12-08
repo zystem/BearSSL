@@ -15,7 +15,7 @@ func main() {
 	cert := flag.String("cert", "", "certificate")
 	key := flag.String("key", "", "key")
 	ca := flag.String("ca", "", "client CA file")
-	curves := flag.String("curve", "", "single curve: x25519,p256,p384,p521")
+	curves := flag.String("curve", "", "single curve: x25519,p256,p384,p521,mlkem (X25519MLKEM768); none: Go's default")
 	flag.Parse()
 	c, err := tls.LoadX509KeyPair(*cert, *key)
 	if err != nil {
@@ -39,6 +39,8 @@ func main() {
 		cfg.CurvePreferences = []tls.CurveID{tls.CurveP256}
 	case "p384":
 		cfg.CurvePreferences = []tls.CurveID{tls.CurveP384}
+	case "mlkem":
+		cfg.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
 	}
 	l, err := tls.Listen("tcp", *addr, cfg)
 	if err != nil {

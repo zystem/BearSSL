@@ -220,6 +220,7 @@ addr-eng: tls13_creq
 addr-eng: tls13_hrr
 addr-eng: tls13_hrr_group
 addr-eng: tls13_ecdh_done
+addr-eng: tls13_hy
 addr-eng: tls13_cauth
 addr-eng: tls13_obf_age
 addr-eng: tls13_hrr_suite
@@ -351,6 +352,24 @@ cc: tls13-srv-ecdh ( -- err ) {
 
 \ Compute the handshake secrets from the server's key share; returns 0 or
 \ an error code.
+\ X25519MLKEM768 (see inner.h): whether it can be used, the client's
+\ ML-KEM key pair, the server's encapsulation.
+cc: tls13-hy-on? ( -- bool ) {
+	T0_PUSHi(-(br_ssl_engine_tls13_hy_on(ENG) != 0));
+}
+
+cc: tls13-hy-keygen ( -- bool ) {
+	T0_PUSHi(-(br_ssl_engine_tls13_hy_keygen(ENG) != 0));
+}
+
+cc: tls13-hy-encaps ( -- err ) {
+	T0_PUSH((uint32_t)br_ssl_engine_tls13_hy_encaps(ENG));
+}
+
+cc: tls13-hy-wipe ( -- ) {
+	br_ssl_engine_tls13_hy_wipe(ENG);
+}
+
 cc: tls13-hs-keys ( -- err ) {
 	T0_PUSH((uint32_t)br_ssl_engine_tls13_hs_keys(ENG));
 }
@@ -1099,6 +1118,68 @@ cc: write-blob-chunk ( addr len -- addr len ) {
 \ Write a blob with the length as header (over two bytes)
 : write-blob-head16 ( addr len -- )
 	dup write16 write-blob ;
+
+\ Write bytes of the work area of the hybrid group (offset off).
+: write-hy-blob ( off len -- )
+	begin
+		write-hy-chunk
+		dup 0 = if 2drop ret then
+		wait-co drop
+	again ;
+
+cc: write-hy-chunk ( off len -- off len ) {
+	size_t clen = ENG->hlen_out;
+	if (clen > 0) {
+		uint32_t off, len;
+
+		len = T0_POP();
+		off = T0_POP();
+		if ((size_t)len < clen) {
+			clen = (size_t)len;
+		}
+		memcpy(ENG->hbuf_out, ENG->tls13_hy_buf + off, clen);
+		if (ENG->record_type_out == BR_SSL_HANDSHAKE) {
+			br_multihash_update(&ENG->mhash, ENG->hbuf_out, clen);
+		}
+		T0_PUSH(off + (uint32_t)clen);
+		T0_PUSH(len - (uint32_t)clen);
+		ENG->hbuf_out += clen;
+		ENG->hlen_out -= clen;
+	}
+}
+
+\ Read bytes into the work area of the hybrid group (offset off).
+: read-hy-blob ( lim off len -- lim )
+	{ off len }
+	len check-len
+	off len
+	begin
+		read-hy-chunk
+		dup 0 = if 2drop ret then
+		wait-for-handshake
+	again ;
+
+cc: read-hy-chunk ( off len -- off len ) {
+	size_t clen = ENG->hlen_in;
+	if (clen > 0) {
+		uint32_t off, len;
+
+		len = T0_POP();
+		off = T0_POP();
+		if ((size_t)len < clen) {
+			clen = (size_t)len;
+		}
+		memcpy(ENG->tls13_hy_buf + off, ENG->hbuf_in, clen);
+		if (ENG->record_type_in == BR_SSL_HANDSHAKE) {
+			br_multihash_update(&ENG->mhash, ENG->hbuf_in, clen);
+			tee_bytes(ENG, ENG->hbuf_in, clen);
+		}
+		T0_PUSH(off + (uint32_t)clen);
+		T0_PUSH(len - (uint32_t)clen);
+		ENG->hbuf_in += clen;
+		ENG->hlen_in -= clen;
+	}
+}
 
 \ Perform a byte-to-byte comparison between two blobs. Each blob is
 \ provided as an "address" (offset in the context structure); the

@@ -78,8 +78,12 @@ dn_cb(void *ctx, const void *buf, size_t len)
 typedef struct {
 	unsigned suite, vmax;
 	int mtls;
+	int hybrid;             /* X25519MLKEM768 on both sides */
 	int ok;
 } job;
+
+static unsigned char hy_c[BR_SSL_TLS13_MLKEM768_WORK_LEN];
+static unsigned char hy_s[BR_SSL_TLS13_MLKEM768_WORK_LEN];
 
 /* a full handshake and one record each way */
 static void *
@@ -131,6 +135,10 @@ handshake(void *arg)
 	}
 	br_ssl_engine_set_buffer(ce, ib1, sizeof ib1, 1);
 	br_ssl_engine_set_buffer(se, ib2, sizeof ib2, 1);
+	if (j->hybrid) {
+		br_ssl_engine_set_tls13_mlkem768(ce, hy_c, sizeof hy_c);
+		br_ssl_engine_set_tls13_mlkem768(se, hy_s, sizeof hy_s);
+	}
 	ce->rng_os_rand_done = 1;
 	se->rng_os_rand_done = 1;
 	br_ssl_engine_inject_entropy(ce, seed, 32);
@@ -169,7 +177,8 @@ handshake(void *arg)
 		}
 	}
 	j->ok = got && br_ssl_engine_last_error(ce) == 0
-		&& br_ssl_engine_last_error(se) == 0;
+		&& br_ssl_engine_last_error(se) == 0
+		&& (!j->hybrid || br_ssl_engine_get_ecdhe_curve(ce) == 0x11EC);
 	return NULL;
 }
 
@@ -177,7 +186,8 @@ handshake(void *arg)
 
 /* the deepest use of the stack: paint it, run, look for what was touched */
 static void
-stack_use(const char *name, unsigned suite, unsigned vmax, int mtls)
+stack_use_hy(const char *name, unsigned suite, unsigned vmax, int mtls,
+	int hybrid)
 {
 	pthread_attr_t at;
 	pthread_t th;
@@ -192,6 +202,7 @@ stack_use(const char *name, unsigned suite, unsigned vmax, int mtls)
 	j.suite = suite;
 	j.vmax = vmax;
 	j.mtls = mtls;
+	j.hybrid = hybrid;
 	j.ok = 0;
 	pthread_create(&th, &at, &handshake, &j);
 	pthread_join(th, NULL);
@@ -203,6 +214,12 @@ stack_use(const char *name, unsigned suite, unsigned vmax, int mtls)
 	if (!j.ok) {
 		exit(1);
 	}
+}
+
+static void
+stack_use(const char *name, unsigned suite, unsigned vmax, int mtls)
+{
+	stack_use_hy(name, suite, vmax, mtls, 0);
 }
 
 /* record protection speed */
@@ -282,6 +299,8 @@ main(void)
 #ifdef BR_TLS13
 	stack_use("TLS 1.3 AES-128-GCM", 0x1301, BR_TLS13, 0);
 	stack_use("TLS 1.3 AES-256-GCM", 0x1302, BR_TLS13, 0);
+	stack_use_hy("TLS 1.3 AES-128-GCM X25519MLKEM768", 0x1301,
+		BR_TLS13, 0, 1);
 	stack_use("TLS 1.3 ChaCha20-Poly1305", 0x1303, BR_TLS13, 0);
 	stack_use("TLS 1.3, client authentication", 0x1301, BR_TLS13, 1);
 #endif

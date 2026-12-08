@@ -428,10 +428,26 @@ addr-ctx: hash_id
 		then
 	then ;
 
-\ Length of the Key Share extension (one share), or 0 if not offering
+\ Whether our ClientHello has the X25519MLKEM768 share.
+: hy-offered? ( -- bool )
+	addr-tls13_hy get8 1 and 0<> ;
+
+\ Whether our ClientHello has only the X25519MLKEM768 share (after a
+\ HelloRetryRequest that asked for it).
+: hy-only? ( -- bool )
+	addr-tls13_hy get8 9 and 9 = ;
+
+\ Length of the Key Share extension (one share, or two with the hybrid
+\ group), or 0 if not offering
 \ TLS 1.3.
 : ext-keyshare-length ( -- len )
-	tls13-offered? if addr-tls13_pub_len get8 10 + else 0 then ;
+	tls13-offered? if
+		hy-only? if 1226 ret then
+		addr-tls13_pub_len get8 10 +
+		hy-offered? if 1220 + then
+	else
+		0
+	then ;
 
 \ Length of the record_size_limit extension (offered with TLS 1.3).
 : ext-rsl-length ( -- len )
@@ -471,9 +487,18 @@ addr-ctx: hash_id
 		0x0033 write16
 		4 - dup write16
 		2 - write16
-		addr-tls13_curve get8 write16
-		addr-tls13_pub_len get8 write16
-		addr-tls13_pub addr-tls13_pub_len get8 write-blob
+		hy-offered? if
+			\ X25519MLKEM768: the ML-KEM key, then the X25519 key
+			0x11EC write16
+			1216 write16
+			0 1184 write-hy-blob
+			addr-tls13_pub 32 write-blob
+		then
+		hy-only? ifnot
+			addr-tls13_curve get8 write16
+			addr-tls13_pub_len get8 write16
+			addr-tls13_pub addr-tls13_pub_len get8 write-blob
+		then
 	else
 		drop
 	then ;
@@ -502,6 +527,7 @@ addr-ctx: hash_id
 			1 >>
 		repeat
 		drop x 1 << 6 +
+		tls13-offered? tls13-hy-on? and if 2 + then
 	then ;
 
 \ Length of Supported Point Formats extension.
@@ -536,14 +562,25 @@ cc: ext-ALPN-length ( -- len ) {
 			\ Second ClientHello, after a HelloRetryRequest: a share
 			\ for the group that the server asked for; if it asked
 			\ for no group (cookie only), the share is kept.
-			addr-tls13_hrr_group get8 dup if
+			addr-tls13_hrr_group get8 dup 255 = if
+				\ X25519MLKEM768 asked for: that share only
+				drop
+				29 tls13-keygen-group
+				ifnot ERR_INVALID_ALGORITHM fail then
+				tls13-hy-keygen ifnot ERR_INVALID_ALGORITHM fail then
+			else dup if
+				\ only the share that the server asked for
+				tls13-hy-wipe
 				tls13-keygen-group
 				ifnot ERR_INVALID_ALGORITHM fail then
 			else
 				drop
-			then
+			then then
 		else
 			tls13-keygen ifnot ERR_INVALID_ALGORITHM fail then
+			\ X25519MLKEM768 (if turned on): a second share, with
+			\ the same X25519 key
+			tls13-hy-keygen drop
 		then
 		0 addr-session_id_len set8
 	then
@@ -662,6 +699,7 @@ cc: ext-ALPN-length ( -- len ) {
 			0x000A write16          \ extension type (10)
 			4 - dup write16         \ extension length
 			2- write16              \ list length
+			tls13-offered? tls13-hy-on? and if 0x11EC write16 then
 			supported-curves 0
 			dup 0x20000000 and if
 				0xDFFFFFFF and 29 write16
@@ -801,7 +839,16 @@ cc: ext-ALPN-length ( -- len ) {
 \ Parse the key share of a HelloRetryRequest: only the selected group.
 : read-HRR-keyshare ( lim -- lim )
 	read16 2 = ifnot ERR_BAD_PARAM fail then
-	read16 dup 255 > over 0= or if ERR_BAD_PARAM fail then
+	read16 dup 0x11EC = if
+		\ X25519MLKEM768: only if we can, and did not send it (mark
+		\ 255; the second ClientHello has only that share).
+		drop
+		tls13-hy-on? hy-offered? 0= and ifnot ERR_BAD_PARAM fail then
+		addr-tls13_hy get8 8 or addr-tls13_hy set8
+		255 addr-tls13_hrr_group set8
+		ret
+	then
+	dup 255 > over 0= or if ERR_BAD_PARAM fail then
 	addr-tls13_hrr_group set8 ;
 
 \ Parse the cookie of a HelloRetryRequest (at most 255 bytes, only one).
@@ -817,7 +864,22 @@ cc: ext-ALPN-length ( -- len ) {
 \ public value. They are saved as the ECDHE curve and point.
 : read-server-keyshare ( lim -- lim )
 	read16 open-elt
-	read16 dup 255 > if ERR_BAD_PARAM fail then
+	read16 dup 0x11EC = if
+		\ X25519MLKEM768: only if we offered it, with the length of
+		\ a ciphertext and an X25519 key.
+		drop
+		hy-offered? ifnot ERR_BAD_PARAM fail then
+		read16 1120 = ifnot ERR_BAD_PARAM fail then
+		0 1088 read-hy-blob
+		29 addr-ecdhe_curve set8
+		32 addr-ecdhe_point_len set8
+		addr-ecdhe_point 32 read-blob
+		addr-tls13_hy get8 2 or addr-tls13_hy set8
+		close-elt ret
+	then
+	\ after a HelloRetryRequest for the hybrid group, only that group
+	hy-only? if ERR_BAD_PARAM fail then
+	dup 255 > if ERR_BAD_PARAM fail then
 	addr-ecdhe_curve set8
 	read16 dup 133 > if ERR_BAD_PARAM fail then
 	dup addr-ecdhe_point_len set8
