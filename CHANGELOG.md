@@ -4,6 +4,10 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Changed (2026-12-09): macOS is no longer a condition of a release
+- GitHub had no macOS runner for the job `portability (macos-arm64)` five times in two days (pull requests 27, 29, 30 and the release runs of both tags), and a release waited each time for a hand-made rerun. The job left `ci.yml` (which the release workflow runs) for the new workflow `macos.yml`: the same build and tests on pull requests and `master`, for information, and every 6 hours on the latest release until one run passes. A pass sets the commit status "macOS build" on the release's commit and that release is not built again; a failure that is not a missing runner opens an issue. Decided by the owner on 2026-12-09.
+- Run on 2026-12-09: the workflows parse. **Not run:** `macos.yml` on GitHub (it runs on this pull request and then every 6 hours), the status and the issue it writes.
+
 ## 0.6.1-tls13.3 — 2026-12-09
 
 Post-quantum key exchange: the TLS 1.3 hybrid group X25519MLKEM768 (ML-KEM-768 from mlkem-native v2.1.0 and X25519), **off by default**; a program turns it on with `br_ssl_engine_set_tls13_mlkem768()` ([docs/howto-post-quantum.md](docs/howto-post-quantum.md)). Without that call nothing changes and the ML-KEM code is not linked. The fuzzers know the group, and their build, broken by the copy of ML-KEM, is fixed. The step of CI that measures memory and speed must build and run. **Not run before the release:** a long fuzz run with the group (none has run yet; the 24 hour run of `9e06e87`, the code of 0.6.1-tls13.2 without the group, was not finished either); the NIST ACVP vectors; a check of constant time of the ML-KEM code; OpenSSL 3.5 as a peer. Interoperability with Go's `crypto/tls` (both roles) was run.

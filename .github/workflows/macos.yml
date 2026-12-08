@@ -1,0 +1,115 @@
+name: macOS
+
+# macOS on Apple silicon: the build, the unit tests and the memory and speed program, as the
+# job portability of ci.yml does elsewhere. It is not a condition of a merge or of a release:
+# GitHub often has no macOS runner, and then the job is cancelled without running.
+# - pull requests and master: it runs, for information.
+# - every 6 hours: it builds the latest release, until one run passes; then the commit status
+#   "macOS build" on the release's commit says so, and that release is not built again.
+#   A run that failed (not one that had no runner) opens an issue, or leaves the open one.
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      ref: ${{ steps.p.outputs.ref }}
+      sha: ${{ steps.p.outputs.sha }}
+      tag: ${{ steps.p.outputs.tag }}
+      skip: ${{ steps.p.outputs.skip }}
+    steps:
+      - id: p
+        name: What to build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" != schedule ]; then
+            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag=$(gh release view -R "$REPO" --json tagName --jq .tagName)
+          sha=$(gh api "repos/$REPO/commits/$tag" --jq .sha)
+          done=$(gh api "repos/$REPO/commits/$sha/statuses" \
+            --jq '[.[] | select(.context == "macOS build" and .state == "success")] | length')
+          echo "latest release $tag ($sha); passing macOS runs recorded: $done"
+          echo "ref=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$done" -gt 0 ]; then echo "skip=true"; else echo "skip=false"; fi >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: pick
+    if: needs.pick.outputs.skip != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pick.outputs.ref }}
+          persist-credentials: false
+      - name: Build, warnings are errors
+        run: make -j4 CC=clang LD=clang CFLAGS="-W -Wall -Werror -Os" build/libbearssl.a build/brssl build/testcrypto build/testx509
+      - name: Unit tests
+        run: |
+          build/testcrypto all
+          build/testx509
+      - name: Memory and speed of this machine (printed; must build and run)
+        run: |
+          clang -O2 -Isrc -Iinc -Itest/fuzz test/bench_resources.c \
+            build/libbearssl.a -pthread -o bench_resources
+          ./bench_resources
+
+  # only for the run of a release: record a pass, or report a failure
+  report:
+    needs: [pick, build]
+    if: always() && github.event_name == 'schedule' && needs.pick.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+      issues: write
+    steps:
+      - name: Status or issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RESULT: ${{ needs.build.result }}
+          TAG: ${{ needs.pick.outputs.tag }}
+          SHA: ${{ needs.pick.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$RESULT" in
+          success)
+            gh api -X POST "repos/$REPO/statuses/$SHA" -f state=success \
+              -f context="macOS build" -f target_url="$RUN_URL" \
+              -f description="$TAG built and tested on macOS (Apple silicon)"
+            echo "$TAG passed on macOS; not built again" ;;
+          failure)
+            title="macOS build of $TAG failed"
+            n=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" \
+              --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+            if [ -n "$n" ]; then
+              echo "issue #$n is open already"
+            else
+              gh issue create -R "$REPO" --title "$title" --body "The build, the unit tests or the memory and speed program of $TAG failed on macOS (Apple silicon): $RUN_URL. The run is repeated every 6 hours until one passes."
+            fi
+            exit 1 ;;
+          *)
+            echo "the macOS job ended as '$RESULT' (no runner, most likely): the next try is in 6 hours" ;;
+          esac
