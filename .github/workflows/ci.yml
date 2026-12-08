@@ -88,7 +88,8 @@ jobs:
             SHA256 SHA384 SHA512 HMAC HKDF TLS13_KS TLS13_REC TLS13_HS \
             TLS13_REPLAY TLS13_HRR TLS13_LOOPBACK TLS13_SESSION TLS13_KEYUPDATE \
             ChaCha20_ct Poly1305_ctmul GHASH_ctmul AES_ct64 GCM EC_p256_m31 \
-            EC_prime_i31 ECDSA_i31 RSA_i31
+            EC_prime_i31 ECDSA_i31 RSA_i31 EC_c25519_m31 MLKEM768 TLS13_HYBRID \
+            TLS13_VERSIONS
           qemu-s390x -L /usr/s390x-linux-gnu build/testx509
 
   # the TLS 1.3 server against scripts of tlsfuzzer (pinned by commit);
