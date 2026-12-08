@@ -42,7 +42,8 @@ OpenSSL 3.0.13, GnuTLS (`gnutls-cli`, `gnutls-serv`), Go 1.24 `crypto/tls`, grpc
 | Platform | What runs there |
 |---|---|
 | Linux x86-64, gcc and clang | everything: unit tests, sanitizers, interop, tlsfuzzer, fuzzing |
-| Linux aarch64, macOS on Apple silicon, x86 32 bit | build and unit tests (CI job `portability`) |
+| Linux aarch64, x86 32 bit | build and unit tests (CI job `portability`, a condition of a merge and of a release) |
+| macOS on Apple silicon | build and unit tests (workflow `macos.yml`): on pull requests and `master` for information, and every 6 hours on the latest release until one run passes (commit status "macOS build" on the release's commit). Not a condition of a release: GitHub often has no macOS runner. A failure opens an issue |
 | s390x (big-endian, in an emulator) | build and a part of the unit tests (the same job) |
 
 Not run: Windows, 32-bit ARM, bare metal and other microcontrollers. The new code uses fixed-size buffers, no heap and no OS calls.
