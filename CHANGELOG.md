@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+## 0.6.1-tls13.2 — 2026-12-08
+
+The rest of RFC 9846, TLS 1.3 alerts in both roles, a client or a server that allows only TLS 1.3, exact function types and aligned access (clang, WebAssembly), 3DES out of the default profiles, and every check of UndefinedBehaviorSanitizer in CI. **Changed behaviour:** the profile functions no longer offer 3DES ([docs/upgrading.md](docs/upgrading.md)). **Fuzzing:** the last 24 hour run is of `a100900` (no finding, [docs/testing.md](docs/testing.md)); a 24 hour run of the released code was not finished when the release was made.
+
+**Support:** `v0.6.1-tls13.1` is supported until 2027-01-07 and `v0.6.1-tls13.0` until 2026-12-22, for fixes of High and Critical problems only ([SECURITY.md](SECURITY.md)).
+
 ### Fixed (2026-12-08): a client or a server that allows only TLS 1.3
 - A client with `br_ssl_engine_set_versions(eng, BR_TLS13, BR_TLS13)` could not connect to any server, the fork's own included: it refused the ServerHello, whose legacy version field says 0x0303 for TLS 1.3 too (`BR_ERR_UNSUPPORTED_VERSION`), and it sent its ClientHello in a record that said 0x0304, which RFC 9846 (section 5.1) does not allow. The client now checks its minimum once the supported_versions extension tells which version was chosen (a TLS 1.2 answer gets a `protocol_version` alert), and its first record says at most 0x0303. Reported by the nim-bearssl tests.
 - A server that allows only TLS 1.3 sent its `protocol_version` alert to a TLS 1.2 client in a record with the version 0x0000, which the client could not read (it ended with `BR_ERR_UNSUPPORTED_VERSION` instead of the alert). The record now has the version that the server would have chosen.
