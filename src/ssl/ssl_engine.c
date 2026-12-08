@@ -1626,6 +1626,8 @@ br_ssl_engine_hs_reset(br_ssl_engine_context *cc,
 	cc->tls13_alert = 0;
 	cc->tls13_ku_epoch = 0;
 	cc->tls13_peer_cert_algs = 0;
+	br_ssl_engine_tls13_hy_wipe(cc);
+	cc->tls13_hy = 0;
 	jump_handshake(cc, 0);
 }
 

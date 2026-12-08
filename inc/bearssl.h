@@ -135,6 +135,7 @@
 #include "bearssl_aead.h"
 #include "bearssl_rsa.h"
 #include "bearssl_ec.h"
+#include "bearssl_kem.h"
 #include "bearssl_ssl.h"
 #include "bearssl_x509.h"
 #include "bearssl_pem.h"

@@ -17,6 +17,8 @@ Linux 6.8 x86-64, gcc 13.3 and clang 18, OpenSSL 3.0.13, GnuTLS (`gnutls-cli`/`g
 | `TLS13_LOOPBACK` | client against server in one process: 3 suites, with and without client authentication, with HelloRetryRequest, resumption (full, resumed, resumed again, forgotten ticket, wrong PSK) | same |
 | `TLS13_ALERTS` | the alert that an engine sends for an error, in both roles, before and after the keys; none without TLS 1.3; the state while the alert waits; a KeyUpdate in pieces, with data in the middle, twice in one record, with a bad value; since 2026-11-28 also the level of a received alert, ClientHello messages that must be refused, messages after a ServerHello or a Finished in the same record, extensions out of place, the minimum version of the full profiles, ChangeCipherSpec records (when they are dropped and refused, also after a reset) and an empty list of signature algorithms | 2026-11-27 |
 | `TLS13_VERSIONS` | client against server in one process for seven pairs of version ranges (1.3 only, 1.2 only, both): the version chosen, or the errors of both sides when they have none in common; the record of the ClientHello says at most 0x0303 | 2026-12-08 |
+| `MLKEM768` | ML-KEM-768 against Go's `crypto/mlkem` (vectors made by `test/mlkem/govectors.go`): the key pair from a seed, a ciphertext of Go, ours decapsulated by Go; a changed ciphertext, a key with a coefficient >= q, a small work area; the work area is cleared | 2026-12-08 |
+| `TLS13_HYBRID` | X25519MLKEM768 client against server in one process: both sides (and a resumption), one side only (X25519), a HelloRetryRequest for the group, an ML-KEM key that is not valid (alert 47); the work areas are cleared | 2026-12-08 |
 
 A test of the client against the server cannot find a label that both sides get wrong; the independent peers below did that job.
 
@@ -26,6 +28,8 @@ A test of the client against the server cannot find a label that both sides get 
 |---|---|---|
 | `sh test/interop_openssl13.sh` (our client, OpenSSL server) | 14 | all pass |
 | `sh test/interop_server13.sh` (our server and our client, against OpenSSL, GnuTLS and Go, including mutual TLS, HelloRetryRequest and resumption) | 31 | all pass, also under ASan + UBSan |
+| `python3 -I test/interop_mlkem.py` (X25519MLKEM768 against Go's `crypto/tls` 1.24, both roles, JUnit XML) | 8 | all pass (2026-12-08) |
+| `python3 -I test/pq_check.py` (the copy of mlkem-native against its checksums; no ML-KEM code linked without `br_ssl_engine_set_tls13_mlkem768()`, JUnit XML) | 3 | all pass (2026-12-08) |
 
 grpc-go v1.75.1 and nim-grpc, over TLS and mutual TLS: 21 cases (grpc-go client against nim-grpc server) and 18 cases (nim-grpc client against grpc-go server, with `--lenient-compression`) pass. nim-grpc's own 23 test programs pass on a scratch copy, and `tests/ttls.nim` 29 of 29 including resumption.
 

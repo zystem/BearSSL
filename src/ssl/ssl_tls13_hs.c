@@ -123,7 +123,9 @@ br_ssl_engine_tls13_hrr_restart(br_ssl_engine_context *cc)
 	 * The group must be one that we support, and not the one of the
 	 * share that we already sent.
 	 */
-	if (cc->tls13_hrr_group != 0) {
+	if (cc->tls13_hrr_group == 255) {
+		/* X25519MLKEM768, checked when it was read */
+	} else if (cc->tls13_hrr_group != 0) {
 		if (cc->tls13_hrr_group == cc->tls13_curve) {
 			return BR_ERR_BAD_PARAM;
 		}
@@ -202,6 +204,74 @@ ecdh_shared(br_ssl_engine_context *cc, unsigned char *point,
 
 /* see inner.h */
 int
+br_ssl_engine_tls13_hy_on(const br_ssl_engine_context *cc)
+{
+	return cc->tls13_kem != NULL && cc->tls13_hy_buf != NULL
+		&& cc->iec != NULL
+		&& (cc->iec->supported_curves
+			& ((uint32_t)1 << CURVE_X25519)) != 0;
+}
+
+/* see inner.h */
+void
+br_ssl_engine_tls13_hy_wipe(br_ssl_engine_context *cc)
+{
+	if (cc->tls13_hy_buf != NULL) {
+		br_tls13_wipe(cc->tls13_hy_buf, BR_SSL_TLS13_MLKEM768_WORK_LEN);
+	}
+	cc->tls13_hy &= BR_TLS13_HY_USED;
+}
+
+/* see inner.h */
+int
+br_ssl_engine_tls13_hy_keygen(br_ssl_engine_context *cc)
+{
+	unsigned char seed[BR_MLKEM768_SEED_LEN];
+	unsigned char *b;
+	int ok;
+
+	cc->tls13_hy &= (unsigned char)~BR_TLS13_HY_OFFERED;
+	if (!br_ssl_engine_tls13_hy_on(cc)
+		|| cc->tls13_curve != CURVE_X25519)
+	{
+		return 0;
+	}
+	b = cc->tls13_hy_buf;
+	br_hmac_drbg_generate(&cc->rng, seed, sizeof seed);
+	ok = cc->tls13_kem->keygen(b + BR_TLS13_HY_WORK,
+		BR_MLKEM768_WORK_LEN, b + BR_TLS13_HY_SHARE,
+		b + BR_TLS13_HY_SK, seed);
+	br_tls13_wipe(seed, sizeof seed);
+	if (!ok) {
+		br_ssl_engine_tls13_hy_wipe(cc);
+		return 0;
+	}
+	cc->tls13_hy |= BR_TLS13_HY_OFFERED;
+	return 1;
+}
+
+/* see inner.h */
+int
+br_ssl_engine_tls13_hy_encaps(br_ssl_engine_context *cc)
+{
+	unsigned char coins[BR_MLKEM768_COINS_LEN];
+	unsigned char *b;
+	int ok;
+
+	b = cc->tls13_hy_buf;
+	if (b == NULL || cc->tls13_kem == NULL) {
+		return BR_ERR_BAD_STATE;
+	}
+	br_hmac_drbg_generate(&cc->rng, coins, sizeof coins);
+	ok = cc->tls13_kem->encaps(b + BR_TLS13_HY_WORK,
+		BR_MLKEM768_WORK_LEN, b + BR_TLS13_HY_SK, b + BR_TLS13_HY_SS,
+		b + BR_TLS13_HY_SHARE, coins);
+	br_tls13_wipe(coins, sizeof coins);
+	return ok ? 0 : BR_ERR_BAD_PARAM;
+}
+
+/* see inner.h */
+int
 br_ssl_engine_tls13_srv_ecdh(br_ssl_engine_context *cc)
 {
 	size_t xoff, xlen;
@@ -223,9 +293,10 @@ br_ssl_engine_tls13_hs_keys(br_ssl_engine_context *cc)
 	const br_hash_class *dig;
 	int hash_id;
 	size_t hlen, xoff, xlen;
-	unsigned char point[133], th[48];
-	int ret;
+	unsigned char point[133], th[48], hyss[64];
+	int ret, srv, used;
 
+	srv = cc->tls13_ecdh_done;
 	dig = suite_hash(cc, &hash_id);
 	if (dig == NULL) {
 		return BR_ERR_BAD_CIPHER_SUITE;
@@ -264,7 +335,32 @@ br_ssl_engine_tls13_hs_keys(br_ssl_engine_context *cc)
 	} else {
 		br_tls13_ks_init(&cc->tls13_ks, dig, NULL, 0);
 	}
-	br_tls13_ks_advance(&cc->tls13_ks, point + xoff, xlen);
+	if ((cc->tls13_hy & BR_TLS13_HY_CHOSEN) != 0) {
+		/*
+		 * X25519MLKEM768: the shared secret is the one of ML-KEM,
+		 * then the one of X25519 (RFC 10024). The server made the
+		 * first with the ciphertext; the client gets it now.
+		 */
+		unsigned char *b = cc->tls13_hy_buf;
+
+		if (xlen != 32) {
+			ret = BR_ERR_BAD_PARAM;
+			goto done;
+		}
+		if (srv) {
+			memcpy(hyss, b + BR_TLS13_HY_SS, 32);
+		} else if (!cc->tls13_kem->decaps(b + BR_TLS13_HY_WORK,
+			BR_MLKEM768_WORK_LEN, hyss,
+			b + BR_TLS13_HY_SHARE, b + BR_TLS13_HY_SK))
+		{
+			ret = BR_ERR_BAD_STATE;
+			goto done;
+		}
+		memcpy(hyss + 32, point + xoff, 32);
+		br_tls13_ks_advance(&cc->tls13_ks, hyss, sizeof hyss);
+	} else {
+		br_tls13_ks_advance(&cc->tls13_ks, point + xoff, xlen);
+	}
 	br_tls13_derive_secret(dig, cc->tls13_ks.secret,
 		"c hs traffic", th, cc->tls13_chs);
 	br_tls13_derive_secret(dig, cc->tls13_ks.secret,
@@ -278,7 +374,13 @@ br_ssl_engine_tls13_hs_keys(br_ssl_engine_context *cc)
 	 */
 done:
 	br_tls13_wipe(point, sizeof point);
+	br_tls13_wipe(hyss, sizeof hyss);
 	br_tls13_wipe(cc->tls13_priv, sizeof cc->tls13_priv);
+	used = (cc->tls13_hy & BR_TLS13_HY_CHOSEN) != 0 && ret == 0;
+	br_ssl_engine_tls13_hy_wipe(cc);
+	if (used) {
+		cc->tls13_hy = BR_TLS13_HY_USED;
+	}
 	return ret;
 }
 
@@ -859,6 +961,7 @@ br_ssl_engine_tls13_res_master(br_ssl_engine_context *cc)
 	br_tls13_wipe(cc->tls13_psk, sizeof cc->tls13_psk);
 	br_tls13_wipe(cc->tls13_priv, sizeof cc->tls13_priv);
 	br_tls13_wipe(cc->ecdhe_point, sizeof cc->ecdhe_point);
+	br_ssl_engine_tls13_hy_wipe(cc);
 	return 1;
 }
 
@@ -876,6 +979,7 @@ br_ssl_engine_tls13_wipe(br_ssl_engine_context *cc)
 	br_tls13_wipe(cc->tls13_priv, sizeof cc->tls13_priv);
 	br_tls13_wipe(cc->tls13_pub, sizeof cc->tls13_pub);
 	br_tls13_wipe(cc->ecdhe_point, sizeof cc->ecdhe_point);
+	br_ssl_engine_tls13_hy_wipe(cc);
 	if (cc->tls13_in) {
 		br_tls13_wipe(&cc->in, sizeof cc->in);
 	}

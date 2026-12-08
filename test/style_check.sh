@@ -6,7 +6,8 @@
 # trailing white space and upstream never enforced it.
 # Usage: sh test/style_check.sh      exit 0 if all is well
 cd "$(dirname "$0")/.." || exit 2
-FILES="inc/bearssl_tls13.h src/ssl/ssl_rec13_*.c \
+FILES="inc/bearssl_tls13.h inc/bearssl_kem.h src/pq/mlkem768.c src/pq/mlkem_config.h \
+src/ssl/ssl_engine_mlkem.c src/ssl/ssl_rec13_*.c \
 src/ssl/ssl_tls13_*.c test/fuzz/*.c test/resume_client.c test/bench_handshake.c test/bench_resources.c"
 fail=0
 for f in $FILES; do

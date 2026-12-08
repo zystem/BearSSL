@@ -4,6 +4,11 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Added (2026-12-08): post-quantum key exchange X25519MLKEM768 (off by default)
+- TLS 1.3 group X25519MLKEM768 (`0x11EC`, RFC 10024): ML-KEM-768 and X25519. New `br_ssl_engine_set_tls13_mlkem768()` turns it on with a work area of `BR_SSL_TLS13_MLKEM768_WORK_LEN` bytes (18976) per connection; without the call nothing changes and the ML-KEM code is not linked. A client sends two shares (the hybrid one and X25519, same X25519 key); a server prefers the group and asks for it with a HelloRetryRequest when a client lists it without a share. `br_ssl_engine_get_ecdhe_curve()` returns `0x11EC` after such a handshake. `brssl client` and `server` have `-mlkem`. See [docs/howto-post-quantum.md](docs/howto-post-quantum.md).
+- ML-KEM-768 is mlkem-native v2.1.0 (portable C, `Apache-2.0 OR ISC OR MIT`), copied without change into `src/pq/mlkem-native/` (`src/pq/VERSION`); new header `bearssl_kem.h` (`br_mlkem768_*`). The structure `br_ssl_engine_context` is 40 bytes larger (new fields at its end); the handshake stack is 12416 bytes with the group (11904 without), measured with `test/bench_resources.c`.
+- Tests: `testcrypto MLKEM768` and `TLS13_HYBRID`; `test/interop_mlkem.py` (Go's `crypto/tls` both roles, 8 cases); `test/pq_check.py` (the copy against its checksums; linking). Run on 2026-12-08 (Linux x86-64, gcc 13.3, clang 18, Go 1.24.2): all pass. **Not run:** the NIST ACVP vectors; constant time of the ML-KEM code (no valgrind; mlkem-native's portable C has no proof of constant time); 32-bit, ARM, Windows; OpenSSL 3.5; a long fuzz run with the group; tlsfuzzer's ML-KEM scripts.
+
 ## 0.6.1-tls13.2 — 2026-12-08
 
 The rest of RFC 9846, TLS 1.3 alerts in both roles, a client or a server that allows only TLS 1.3, exact function types and aligned access (clang, WebAssembly), 3DES out of the default profiles, and every check of UndefinedBehaviorSanitizer in CI. **Changed behaviour:** the profile functions no longer offer 3DES ([docs/upgrading.md](docs/upgrading.md)). **Fuzzing:** the last 24 hour run is of `a100900` (no finding, [docs/testing.md](docs/testing.md)); a 24 hour run of the released code was not finished when the release was made.

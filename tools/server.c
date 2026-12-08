@@ -270,6 +270,8 @@ usage_server(void)
 	fprintf(stderr,
 "   -noreneg        prohibit renegotiations\n");
 	fprintf(stderr,
+"   -mlkem          accept and prefer X25519MLKEM768 (TLS 1.3)\n");
+	fprintf(stderr,
 "   -alpn name      add protocol name to list of protocols (ALPN extension)\n");
 	fprintf(stderr,
 "   -strictalpn     fail on ALPN mismatch\n");
@@ -722,6 +724,7 @@ do_server(int argc, char *argv[])
 	size_t num_suites;
 	uint16_t *suite_ids;
 	unsigned hfuns;
+	int mlkem;
 	int cbhash;
 	br_x509_certificate *chain;
 	size_t chain_len;
@@ -753,6 +756,7 @@ do_server(int argc, char *argv[])
 	num_suites = 0;
 	hfuns = 0;
 	cbhash = 0;
+	mlkem = 0;
 	suite_ids = NULL;
 	chain = NULL;
 	chain_len = 0;
@@ -996,6 +1000,8 @@ do_server(int argc, char *argv[])
 			flags |= BR_OPT_ENFORCE_SERVER_PREFERENCES;
 		} else if (eqstr(arg, "-noreneg")) {
 			flags |= BR_OPT_NO_RENEGOTIATION;
+		} else if (eqstr(arg, "-mlkem")) {
+			mlkem = 1;
 		} else if (eqstr(arg, "-alpn")) {
 			if (++ i >= argc) {
 				fprintf(stderr,
@@ -1299,6 +1305,13 @@ do_server(int argc, char *argv[])
 		fd = accept_client(server_fd, verbose, 1);
 		if (fd == INVALID_SOCKET) {
 			goto server_exit_error;
+		}
+		if (mlkem) {
+			static unsigned char mlkem_work[
+				BR_SSL_TLS13_MLKEM768_WORK_LEN];
+
+			br_ssl_engine_set_tls13_mlkem768(&cc.eng,
+				mlkem_work, sizeof mlkem_work);
 		}
 		br_ssl_server_reset(&cc);
 		run_flags = (verbose ? RUN_ENGINE_VERBOSE : 0)

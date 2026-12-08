@@ -1,0 +1,10 @@
+mlkem-native v2.1.0
+source: https://github.com/pq-code-package/mlkem-native/archive/refs/tags/v2.1.0.tar.gz
+archive SHA-256: ae8d178cc14c15721644898cbe36234a434568306e8d5e3000e36b538f41d598
+commit in the archive: 4d69d6b0358e678e3a694ea1bb8404a41770f68e
+copied on 2026-12-08: the directory mlkem/ of the archive without the
+native backends (src/native/, src/fips202/native/, mlkem_native_asm.S),
+and the LICENSE file; no file is changed.
+license: Apache-2.0 OR ISC OR MIT (mlkem-native/LICENSE)
+checksums: mlkem-native/SHA256SUMS (checked by test/pq_check.py)
+settings: mlkem_config.h; build unit: mlkem768.c
