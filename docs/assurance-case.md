@@ -39,7 +39,7 @@ A program that uses this library as [production-checklist.md](production-checkli
 | Wrong key schedule label (a fault both sides share) | independent peers: OpenSSL, GnuTLS, Go | interoperability scripts ([testing.md](testing.md)) |
 | Replay of tickets | no 0-RTT, so a replay reaches no early data | stated, not tested further |
 | Use of a weak or no random source | the application seeds the PRNG (`br_ssl_engine_inject_entropy()` or the system source); an unseeded PRNG gives `BR_ERR_NO_RANDOM` | [production-checklist.md](production-checklist.md) (not run with TLS 1.3) |
-| Vulnerable dependency | there is no external code in the library; the test tools use Go modules, watched by Dependabot and Dependency Review ([security-policies.md](security-policies.md)) | CI |
+| Vulnerable dependency | the only external code in the library is the copy of mlkem-native (checksums checked by `test/pq_check.py`, watched weekly by `vendored.yml`, listed in the SBOM); the test tools use Go modules, watched by Dependabot and Dependency Review ([security-policies.md](security-policies.md)) | CI |
 | Tampered release | one workflow builds, signs and attests it | [verifying-releases.md](verifying-releases.md) |
 
 ## Hardening

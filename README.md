@@ -10,7 +10,7 @@ The upstream library is by Thomas Pornin ([bearssl.org](https://www.bearssl.org/
 
 ## When to use it, and when not
 
-Use it when you need TLS 1.3 from a program that already uses BearSSL, or that needs a TLS library with no heap, a small footprint and no dependencies. The reasons it exists: [nim-grpc](https://github.com/zystem/nim-grpc) and CiNim talk to peers that no longer accept TLS 1.2.
+Use it when you need TLS 1.3 from a program that already uses BearSSL, or that needs a TLS library with no heap, a small footprint and no dependencies (one piece of copied code, mlkem-native, for the optional post-quantum key exchange). The reasons it exists: [nim-grpc](https://github.com/zystem/nim-grpc) and CiNim talk to peers that no longer accept TLS 1.2.
 
 Do not use it when:
 

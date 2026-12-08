@@ -16,7 +16,7 @@
 | Malicious peer | send any byte sequence; a valid-looking certificate chain; large or deeply nested messages | write beyond a buffer (bounds are explicit); exhaust memory (there is no heap; buffers are fixed) |
 | Malicious or compromised CA | issue a certificate for any name | be trusted unless the application has put it in the trust anchors |
 | Co-located process / timing observer | measure time, cache effects | (design goal) learn secrets from timing: the primitives are constant-time; the new protocol code does not branch on secrets by design, **not measured** |
-| Supply chain | change the source in a pull request, a dependency, a workflow or a release | (design goal) get a change in without the checks; the library has no third-party dependencies; releases are signed and attested ([security-policies.md](security-policies.md)) |
+| Supply chain | change the source in a pull request, a dependency, a workflow or a release | (design goal) get a change in without the checks; the library's only third-party code is the copy of mlkem-native (checksums checked, watched weekly, in the SBOM); releases are signed and attested ([security-policies.md](security-policies.md)) |
 
 ## Attack surface
 

@@ -25,9 +25,10 @@ Tests and checks, each with its prerequisites: [CONTRIBUTING.md](../CONTRIBUTING
 | Mono (`mono-devel`) | regenerating the handshake (`make T0`) | not shipped, not needed to build; a maintainer's tool; CI installs the runner's package |
 | OpenSSL, GnuTLS, Go | interoperability tests only | not linked; the test scripts call the programs found on the machine; CI uses the runner's packages |
 | clang with libFuzzer | fuzzing only | not needed to build |
+| mlkem-native v2.1.0 (ML-KEM-768) | X25519MLKEM768 only (`src/pq/`); not linked unless a program calls `br_ssl_engine_set_tls13_mlkem768()` | copied without change from its release archive (`src/pq/VERSION`, `SHA256SUMS`, checked by `test/pq_check.py`); license Apache-2.0 OR ISC OR MIT; a newer release or an advisory is found by the weekly workflow `vendored.yml`; listed in the SBOM of a release; updated by hand |
 | GitHub Actions | CI and releases | every action is pinned by commit SHA; Dependabot (`.github/dependabot.yml`) proposes updates weekly; Dependency Review checks each pull request |
 
-The library has **no third-party code** to select or update: the primitives (hashes, AES, ChaCha20, Poly1305, EC, RSA) are part of the repository. New dependencies of the library are not accepted unless there is no alternative; a change that adds one says why in the pull request, and updates this table. Upstream's changes to the code that this fork shares are merged by hand ([explanation-security-status.md](explanation-security-status.md)). There is no package manifest (`go.mod`, `package.json`): the list above is the dependency list.
+The library has **one piece of third-party code**, mlkem-native, in the table above; the other primitives (hashes, AES, ChaCha20, Poly1305, EC, RSA) are part of the repository. New dependencies of the library are not accepted unless there is no alternative; a change that adds one says why in the pull request, and updates this table. Upstream's changes to the code that this fork shares are merged by hand ([explanation-security-status.md](explanation-security-status.md)). There is no package manifest (`go.mod`, `package.json`): the list above is the dependency list.
 
 ## Build variables, debug information, repeatable builds
 

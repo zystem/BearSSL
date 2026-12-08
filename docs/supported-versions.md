@@ -1,6 +1,6 @@
 # Supported versions and features
 
-*Kind: reference.* State on 2026-12-08.
+*Kind: reference.* State on 2026-12-09.
 
 ## Protocol versions
 
@@ -18,7 +18,7 @@
 |---|---|
 | Cipher suites `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` | yes |
 | `TLS_AES_128_CCM_*` suites | no |
-| Key exchange groups | X25519 (the first share), then HelloRetryRequest to P-256, P-384 or P-521 (the groups that the EC implementation has) |
+| Key exchange groups | X25519 (the first share), then HelloRetryRequest to P-256, P-384 or P-521 (the groups that the EC implementation has). The post-quantum hybrid X25519MLKEM768 (`0x11EC`) when the program turns it on: then the client sends it and X25519, and the server prefers it ([howto](howto-post-quantum.md)). Not SecP256r1MLKEM768, SecP384r1MLKEM1024, or ML-KEM alone |
 | Signatures, verified and made | ECDSA P-256 (SHA-256), P-384 (SHA-384), P-521 (SHA-512) and RSA-PSS `rsae` with SHA-256, SHA-384 and SHA-512, each run against OpenSSL (all roles), GnuTLS and Go (P-521 and PSS-SHA512 as far as their configuration allows) ([conformance.md](conformance.md)). Not Ed25519, not Ed448, not `rsa_pkcs1` in TLS 1.3 |
 | HelloRetryRequest, cookie | yes (client and server) |
 | Client authentication (mutual TLS) during the handshake | yes |
@@ -51,7 +51,8 @@ Not run: Windows, 32-bit ARM, bare metal and other microcontrollers. The new cod
 
 | Release | Based on upstream | State |
 |---|---|---|
-| `v0.6.1-tls13.2` (2026-12-08) | `7bea48e` | latest, supported ([SECURITY.md](../SECURITY.md)) |
+| `v0.6.1-tls13.3` (2026-12-09) | `7bea48e` | latest, supported ([SECURITY.md](../SECURITY.md)) |
+| `v0.6.1-tls13.2` (2026-12-08) | `7bea48e` | supported until 2027-01-08, for fixes of high and critical problems only |
 | `v0.6.1-tls13.1` (2026-11-22) | `7bea48e` | supported until 2027-01-07, for fixes of high and critical problems only; **upgrade: a client or a server that allows only TLS 1.3 does not work** |
 | `v0.6.1-tls13.0` (2026-11-20) | `7bea48e` | supported until 2026-12-22, for fixes of high and critical problems only; **upgrade: it accepts an X25519 key share of small order** |
 
