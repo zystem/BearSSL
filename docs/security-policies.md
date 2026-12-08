@@ -4,7 +4,7 @@
 
 ## Findings in dependencies and licenses (software composition analysis)
 
-The library has no third-party dependencies ([building.md](building.md)); the dependencies of the project are the GitHub Actions of the workflows and the tools the tests call. Tools: Dependabot alerts and security updates, Dependency Review on every pull request, the software bill of materials of every release.
+The library has one piece of third-party code, copied into the repository: mlkem-native v2.1.0 (ML-KEM-768, in `src/pq/mlkem-native/`, used only when a program turns on X25519MLKEM768); nothing else ([building.md](building.md)). The other dependencies of the project are the GitHub Actions of the workflows and the tools the tests call. Tools: Dependabot alerts and security updates, Dependency Review on every pull request, the software bill of materials of every release (which lists mlkem-native, `.github/sbom_vendored.py`). Dependabot does not see the copy of mlkem-native (no manifest): the weekly workflow `vendored.yml` asks for a newer release, its published advisories and OSV entries for the copied commit, and opens an issue for a finding.
 
 Threshold for remediation of a finding about a vulnerability in a dependency:
 

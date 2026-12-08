@@ -1,0 +1,28 @@
+name: Copied code
+
+# the code copied into the repository (src/pq/mlkem-native) has no manifest, so Dependabot does not see it:
+# once a week, a newer release, published advisories and OSV entries for the copied commit; a finding or a check
+# that did not run fails the run and is written to an issue (.github/vendored_check.py)
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mlkem-native (JUnit XML in vendored_check.xml)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/vendored_check.py -o vendored_check.xml --issue "$GITHUB_REPOSITORY"

@@ -27,7 +27,7 @@ The threat model is in [docs/threat-model.md](docs/threat-model.md).
 
 ## Vulnerabilities in components that do not affect the project
 
-The library has no dependencies besides the C library and, to rebuild the generated handshake, Mono (not shipped). A finding in a component of a release's build or test tooling that does not affect the released source is stated in the OpenVEX document that is attached to each release (see [docs/security-policies.md](docs/security-policies.md)).
+The library has no dependencies besides the C library, the copy of mlkem-native in `src/pq/` (ML-KEM-768, used only when a program turns on X25519MLKEM768; [docs/building.md](docs/building.md)) and, to rebuild the generated handshake, Mono (not shipped). A vulnerability of mlkem-native that affects the copied version is a vulnerability of this project. A finding in a component of a release's build or test tooling that does not affect the released source is stated in the OpenVEX document that is attached to each release (see [docs/security-policies.md](docs/security-policies.md)).
 
 ## What helps a reviewer
 

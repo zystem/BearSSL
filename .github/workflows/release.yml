@@ -44,6 +44,10 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
 
+      # syft finds packages by their manifests: the copy of mlkem-native has none
+      - name: Add the copied code to the SBOM
+        run: python3 -I .github/sbom_vendored.py dist/bearssl-tls13.spdx.json
+
       - name: Sign the files
         run: |
           for f in dist/bearssl-tls13-*.tar.gz dist/bearssl-tls13.spdx.json dist/bearssl-tls13.openvex.json; do

@@ -4,6 +4,18 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+## 0.6.1-tls13.3 — 2026-12-09
+
+Post-quantum key exchange: the TLS 1.3 hybrid group X25519MLKEM768 (ML-KEM-768 from mlkem-native v2.1.0 and X25519), **off by default**; a program turns it on with `br_ssl_engine_set_tls13_mlkem768()` ([docs/howto-post-quantum.md](docs/howto-post-quantum.md)). Without that call nothing changes and the ML-KEM code is not linked. The fuzzers know the group, and their build, broken by the copy of ML-KEM, is fixed. The step of CI that measures memory and speed must build and run. **Not run before the release:** a long fuzz run with the group (none has run yet; the 24 hour run of `9e06e87`, the code of 0.6.1-tls13.2 without the group, was not finished either); the NIST ACVP vectors; a check of constant time of the ML-KEM code; OpenSSL 3.5 as a peer. Interoperability with Go's `crypto/tls` (both roles) was run.
+
+**Support:** `v0.6.1-tls13.2` is supported until 2027-01-08, `v0.6.1-tls13.1` until 2027-01-07 and `v0.6.1-tls13.0` until 2026-12-22, for fixes of High and Critical problems only ([SECURITY.md](SECURITY.md)).
+
+### Changed (2026-12-09): CI
+- The step "Memory and speed of this machine" of the job `portability` no longer has `continue-on-error`: `test/bench_resources.c` must build and run on every machine (the figures are still not compared with a limit).
+- The SBOM of a release lists the copied mlkem-native (name, version, source archive and its SHA-256, license): syft does not find code that has no package manifest, so `.github/sbom_vendored.py` adds it before the SBOM is signed. `test/pq_check.py` checks the script on every pull request. Run on 2026-12-09 on the SBOM of 0.6.1-tls13.2: 20 packages, then 21, the same after a second run. **Not run:** a check of the result with an SPDX validator.
+- New weekly workflow `vendored.yml` (`.github/vendored_check.py`, JUnit XML): Dependabot does not see the copy of mlkem-native (no manifest), so this asks for a newer release of its repository, the advisories it published, and OSV entries for the copied commit; a finding, or a check that did not run, fails the run and is written to an open issue. Run on 2026-12-09 on this machine (without a token): no finding (latest v2.1.0, 0 advisories, 0 OSV entries); with the version changed to 2.0.0 the newer release is found; with a repository that does not exist the two GitHub checks fail as "did not run". **Not run:** the workflow on GitHub (it runs after the merge), the writing of the issue.
+- The documents said that the library has no third-party code (`README.md`, `SECURITY.md`, `docs/building.md`, `docs/security-policies.md`, `docs/assurance-case.md`, `docs/threat-model.md`); they now name the copy of mlkem-native and how it is watched.
+
 ### Tests (2026-12-08): the fuzzers know X25519MLKEM768
 - `test/fuzz`: the hybrid group is turned on by a bit of the configuration byte (`0x04` client, `0x40` server), and the seed generator makes 6 seeds per target with it, a HelloRetryRequest for it included ([docs/testing.md](docs/testing.md)).
 - `test/fuzz/build.sh` no longer compiles the files of `src/pq/mlkem-native/` one by one (they do not build alone): the fuzz build of `master` failed since the merge of the group. Run on 2026-12-08: seeds, fuzz build, both targets 3 minutes, no artifact. **Not run:** a long run.

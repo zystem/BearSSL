@@ -5,6 +5,8 @@
    copy of release v2.1.0, see src/pq/VERSION), and no other file is there.
 2. A TLS program that does not call br_ssl_engine_set_tls13_mlkem768()
    does not link the ML-KEM code; one that calls it does.
+3. .github/sbom_vendored.py adds mlkem-native to an SPDX document, once,
+   with the version and the archive checksum of src/pq/VERSION.
 
     python3 -I test/pq_check.py [-l build/libbearssl.a] [-o pq_check.xml]
 
@@ -13,6 +15,7 @@ The results are written as JUnit XML.
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -82,6 +85,37 @@ def symbols(lib, use):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def check_sbom():
+    d = tempfile.mkdtemp(prefix="pq_check.")
+    try:
+        sbom = os.path.join(d, "s.json")
+        with open(sbom, "w") as f:
+            json.dump({"spdxVersion": "SPDX-2.3", "packages": [
+                {"name": ".", "SPDXID": "SPDXRef-DocumentRoot-Directory-."}],
+                "relationships": []}, f)
+        for _ in range(2):
+            subprocess.run([sys.executable, "-I", os.path.join(
+                ROOT, ".github", "sbom_vendored.py"), sbom], check=True,
+                capture_output=True)
+        doc = json.load(open(sbom))
+        with open(os.path.join(ROOT, "src", "pq", "VERSION")) as f:
+            ver = f.read()
+        bad = []
+        pk = [p for p in doc["packages"] if p["name"] == "mlkem-native"]
+        if len(pk) != 1:
+            bad.append("%d mlkem-native packages, want 1" % len(pk))
+        else:
+            if pk[0]["checksums"][0]["checksumValue"] not in ver:
+                bad.append("checksum not the one of src/pq/VERSION")
+            if "v" + pk[0]["versionInfo"] not in ver:
+                bad.append("version not the one of src/pq/VERSION")
+        if len(doc["relationships"]) != 1:
+            bad.append("%d relationships, want 1" % len(doc["relationships"]))
+        return bad
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-l", default=os.path.join(ROOT, "build", "libbearssl.a"))
@@ -101,6 +135,9 @@ def main():
                     [] if any("br_mlkem768_keygen" == s for s in with_it)
                     else ["br_mlkem768_keygen is not linked"],
                     "%d symbols" % len(with_it)))
+
+    bad = check_sbom()
+    results.append(("the SBOM step adds mlkem-native once", bad, ""))
 
     suite = ET.Element("testsuite", name="pq_check",
                        tests=str(len(results)))
