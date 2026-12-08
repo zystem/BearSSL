@@ -31,12 +31,16 @@ br_ssl_client_init_full(br_ssl_client_context *cc,
 	const br_x509_trust_anchor *trust_anchors, size_t trust_anchors_num)
 {
 	/*
-	 * The "full" profile supports all implemented cipher suites.
+	 * The "full" profile supports all implemented cipher suites but
+	 * the 3DES ones.
 	 *
 	 * Rationale for suite order, from most important to least
 	 * important rule:
 	 *
-	 * -- Don't use 3DES if AES or ChaCha20 is available.
+	 * -- No 3DES (64-bit blocks, Sweet32): it is not in this list and
+	 *    its code is not linked. A program that needs it adds the
+	 *    suites with br_ssl_engine_set_suites() and calls
+	 *    br_ssl_engine_set_default_des_cbc().
 	 * -- Try to have Forward Secrecy (ECDHE suite) if possible.
 	 * -- When not using Forward Secrecy, ECDH key exchange is
 	 *    better than RSA key exchange (slightly more expensive on the
@@ -89,12 +93,7 @@ br_ssl_client_init_full(br_ssl_client_context *cc,
 		BR_TLS_RSA_WITH_AES_128_CBC_SHA256,
 		BR_TLS_RSA_WITH_AES_256_CBC_SHA256,
 		BR_TLS_RSA_WITH_AES_128_CBC_SHA,
-		BR_TLS_RSA_WITH_AES_256_CBC_SHA,
-		BR_TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA,
-		BR_TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA,
-		BR_TLS_ECDH_ECDSA_WITH_3DES_EDE_CBC_SHA,
-		BR_TLS_ECDH_RSA_WITH_3DES_EDE_CBC_SHA,
-		BR_TLS_RSA_WITH_3DES_EDE_CBC_SHA
+		BR_TLS_RSA_WITH_AES_256_CBC_SHA
 	};
 
 	/*
@@ -175,6 +174,5 @@ br_ssl_client_init_full(br_ssl_client_context *cc,
 	br_ssl_engine_set_default_aes_cbc(&cc->eng);
 	br_ssl_engine_set_default_aes_ccm(&cc->eng);
 	br_ssl_engine_set_default_aes_gcm(&cc->eng);
-	br_ssl_engine_set_default_des_cbc(&cc->eng);
 	br_ssl_engine_set_default_chapol(&cc->eng);
 }

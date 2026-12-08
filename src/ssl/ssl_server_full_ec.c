@@ -31,12 +31,16 @@ br_ssl_server_init_full_ec(br_ssl_server_context *cc,
 	unsigned cert_issuer_key_type, const br_ec_private_key *sk)
 {
 	/*
-	 * The "full" profile supports all implemented cipher suites.
+	 * The "full" profile supports all implemented cipher suites but
+	 * the 3DES ones.
 	 *
 	 * Rationale for suite order, from most important to least
 	 * important rule:
 	 *
-	 * -- Don't use 3DES if AES is available.
+	 * -- No 3DES (64-bit blocks, Sweet32): it is not in this list and
+	 *    its code is not linked. A program that needs it adds the
+	 *    suites with br_ssl_engine_set_suites() and calls
+	 *    br_ssl_engine_set_default_des_cbc().
 	 * -- Try to have Forward Secrecy (ECDHE suite) if possible.
 	 * -- ChaCha20+Poly1305 is better than AES/GCM (faster, smaller).
 	 * -- GCM is better than CCM and CBC. CCM is better than CBC.
@@ -70,10 +74,7 @@ br_ssl_server_init_full_ec(br_ssl_server_context *cc,
 		BR_TLS_ECDH_ECDSA_WITH_AES_128_CBC_SHA,
 		BR_TLS_ECDH_RSA_WITH_AES_128_CBC_SHA,
 		BR_TLS_ECDH_ECDSA_WITH_AES_256_CBC_SHA,
-		BR_TLS_ECDH_RSA_WITH_AES_256_CBC_SHA,
-		BR_TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA,
-		BR_TLS_ECDH_ECDSA_WITH_3DES_EDE_CBC_SHA,
-		BR_TLS_ECDH_RSA_WITH_3DES_EDE_CBC_SHA
+		BR_TLS_ECDH_RSA_WITH_AES_256_CBC_SHA
 	};
 
 	/*
@@ -145,6 +146,5 @@ br_ssl_server_init_full_ec(br_ssl_server_context *cc,
 	br_ssl_engine_set_default_aes_cbc(&cc->eng);
 	br_ssl_engine_set_default_aes_ccm(&cc->eng);
 	br_ssl_engine_set_default_aes_gcm(&cc->eng);
-	br_ssl_engine_set_default_des_cbc(&cc->eng);
 	br_ssl_engine_set_default_chapol(&cc->eng);
 }
