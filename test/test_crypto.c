@@ -11006,6 +11006,7 @@ typedef struct {
 	int wrong_skey;         /* the server signs with another key */
 	int wrong_ckey;         /* the client signs with another key */
 	int clock_req;          /* both sides require a clock */
+	unsigned cv[2], sv[2];  /* versions (min, max), 0 for 1.2 to 1.3 */
 } sess_opts;
 
 typedef struct {
@@ -11074,10 +11075,26 @@ sess_setup(const sess_opts *o, br_ssl_session_parameters *saved,
 	br_x509_knownkey_init_ec(&lkk, &ta[0].pkey.key.ec, BR_KEYTYPE_SIGN);
 	br_x509_knownkey_init_ec(&lsk, &ta[0].pkey.key.ec, BR_KEYTYPE_SIGN);
 	br_ssl_engine_set_x509(ce, &lkk.vtable);
-	br_ssl_engine_set_versions(ce, BR_TLS12, BR_TLS13);
-	br_ssl_engine_set_versions(se, BR_TLS12, BR_TLS13);
-	br_ssl_engine_set_suites(ce, &suite, 1);
-	br_ssl_engine_set_suites(se, &suite, 1);
+	if (o->cv[0] != 0 || o->sv[0] != 0) {
+		/* a TLS 1.3 suite and a TLS 1.2 one */
+		static const uint16_t two[2] = {
+			0x1301, BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+		};
+
+		br_ssl_engine_set_versions(ce,
+			o->cv[0] ? o->cv[0] : BR_TLS12,
+			o->cv[1] ? o->cv[1] : BR_TLS13);
+		br_ssl_engine_set_versions(se,
+			o->sv[0] ? o->sv[0] : BR_TLS12,
+			o->sv[1] ? o->sv[1] : BR_TLS13);
+		br_ssl_engine_set_suites(ce, two, 2);
+		br_ssl_engine_set_suites(se, two, 2);
+	} else {
+		br_ssl_engine_set_versions(ce, BR_TLS12, BR_TLS13);
+		br_ssl_engine_set_versions(se, BR_TLS12, BR_TLS13);
+		br_ssl_engine_set_suites(ce, &suite, 1);
+		br_ssl_engine_set_suites(se, &suite, 1);
+	}
 	/* the client can always authenticate itself; the server asks or not */
 	br_ssl_client_set_single_ec(&lcc, chain, 1, &csk, BR_KEYTYPE_SIGN,
 		BR_KEYTYPE_EC, br_ec_get_default(),
@@ -11141,6 +11158,133 @@ sess_run(const sess_opts *o, br_ssl_session_parameters *saved,
 	}
 	r->obf_age = ce->tls13_obf_age;
 	br_ssl_engine_get_session_parameters(ce, saved);
+}
+
+/*
+ * Moves the records of two engines until nothing moves or one side does
+ * not take bytes any more (it failed): for a handshake that must fail.
+ */
+static void
+fail_pump(br_ssl_engine_context *ce, br_ssl_engine_context *se)
+{
+	int u;
+
+	for (u = 0; u < 2000; u ++) {
+		br_ssl_engine_context *from, *to;
+		unsigned char *b, *rb;
+		size_t len, rl;
+
+		if (br_ssl_engine_current_state(ce) & BR_SSL_SENDREC) {
+			from = ce;
+			to = se;
+		} else if (br_ssl_engine_current_state(se) & BR_SSL_SENDREC) {
+			from = se;
+			to = ce;
+		} else {
+			return;
+		}
+		b = br_ssl_engine_sendrec_buf(from, &len);
+		rb = br_ssl_engine_recvrec_buf(to, &rl);
+		if (rb == NULL) {
+			/* the peer is closed: drop what is left */
+			br_ssl_engine_sendrec_ack(from, len);
+			continue;
+		}
+		if (len > rl) {
+			len = rl;
+		}
+		memcpy(rb, b, len);
+		br_ssl_engine_sendrec_ack(from, len);
+		br_ssl_engine_recvrec_ack(to, len);
+	}
+}
+
+/*
+ * Each pair of version ranges (client, server): the version chosen, or
+ * the errors of both sides. A client whose minimum is TLS 1.3 must
+ * connect (it once sent 0x0304 in the record and refused the legacy
+ * 0x0303 of the ServerHello).
+ */
+static void
+test_TLS13_VERSIONS(void)
+{
+	static const struct {
+		unsigned c0, c1, s0, s1;
+		unsigned version;       /* 0 when the handshake must fail */
+		int err_c, err_s;
+	} cases[] = {
+		{ BR_TLS13, BR_TLS13, BR_TLS13, BR_TLS13, BR_TLS13, 0, 0 },
+		{ BR_TLS13, BR_TLS13, BR_TLS12, BR_TLS13, BR_TLS13, 0, 0 },
+		{ BR_TLS12, BR_TLS13, BR_TLS13, BR_TLS13, BR_TLS13, 0, 0 },
+		{ BR_TLS12, BR_TLS13, BR_TLS12, BR_TLS12, BR_TLS12, 0, 0 },
+		{ BR_TLS12, BR_TLS12, BR_TLS12, BR_TLS13, BR_TLS12, 0, 0 },
+		{ BR_TLS13, BR_TLS13, BR_TLS12, BR_TLS12, 0,
+			BR_ERR_UNSUPPORTED_VERSION, BR_ERR_RECV_FATAL_ALERT + 70 },
+		{ BR_TLS12, BR_TLS12, BR_TLS13, BR_TLS13, 0,
+			BR_ERR_RECV_FATAL_ALERT + 70, BR_ERR_SEND_FATAL_ALERT + 70 },
+	};
+	static unsigned char cachebuf[4096];
+	br_ssl_session_cache_lru lru;
+	br_ssl_session_parameters saved;
+	br_ssl_engine_context *ce, *se;
+	sess_opts o;
+	size_t u;
+
+	printf("Test TLS 1.3 version ranges: ");
+	fflush(stdout);
+	for (u = 0; u < sizeof cases / sizeof cases[0]; u ++) {
+		char what[80];
+		int ec, es;
+
+		br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
+		memset(&saved, 0, sizeof saved);
+		memset(&o, 0, sizeof o);
+		o.cv[0] = cases[u].c0;
+		o.cv[1] = cases[u].c1;
+		o.sv[0] = cases[u].s0;
+		o.sv[1] = cases[u].s1;
+		o.salt = (unsigned char)(40 + u);
+		sess_setup(&o, &saved, &lru, &ce, &se);
+		{
+			/* the record of the ClientHello says at most 0x0303
+			   (RFC 9846, section 5.1), whatever the minimum */
+			unsigned char *rec;
+			size_t rlen;
+
+			rec = br_ssl_engine_sendrec_buf(ce, &rlen);
+			H13_CHECK(rec != NULL && rlen >= 5 && rec[0] == 22
+				&& rec[1] == 3 && rec[2] >= 1 && rec[2] <= 3,
+				"versions: the record version of the ClientHello");
+		}
+		if (cases[u].version != 0) {
+			loop_pump(ce, se);
+		} else {
+			fail_pump(ce, se);
+		}
+		ec = br_ssl_engine_last_error(ce);
+		es = br_ssl_engine_last_error(se);
+		sprintf(what, "versions: case %u (client %04X-%04X, "
+			"server %04X-%04X)", (unsigned)u, cases[u].c0,
+			cases[u].c1, cases[u].s0, cases[u].s1);
+		if (cases[u].version != 0) {
+			H13_CHECK(ec == 0 && es == 0, what);
+			H13_CHECK(br_ssl_engine_get_version(ce)
+				== cases[u].version
+				&& br_ssl_engine_get_version(se)
+				== cases[u].version, what);
+		} else {
+			if (ec != cases[u].err_c || es != cases[u].err_s) {
+				fprintf(stderr, "client %d, server %d\n",
+					ec, es);
+			}
+			H13_CHECK(ec == cases[u].err_c
+				&& es == cases[u].err_s, what);
+		}
+		printf(".");
+		fflush(stdout);
+	}
+	printf(" done.\n");
+	fflush(stdout);
 }
 
 static void
@@ -13120,6 +13264,7 @@ static const struct {
 	STU(TLS13_HRR),
 	STU(TLS13_LOOPBACK),
 	STU(TLS13_SESSION),
+	STU(TLS13_VERSIONS),
 	STU(TLS13_KEYUPDATE),
 	STU(TLS13_WIPE),
 	STU(TLS13_TAMPER),

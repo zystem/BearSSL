@@ -4,6 +4,13 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Fixed (2026-12-08): a client or a server that allows only TLS 1.3
+- A client with `br_ssl_engine_set_versions(eng, BR_TLS13, BR_TLS13)` could not connect to any server, the fork's own included: it refused the ServerHello, whose legacy version field says 0x0303 for TLS 1.3 too (`BR_ERR_UNSUPPORTED_VERSION`), and it sent its ClientHello in a record that said 0x0304, which RFC 9846 (section 5.1) does not allow. The client now checks its minimum once the supported_versions extension tells which version was chosen (a TLS 1.2 answer gets a `protocol_version` alert), and its first record says at most 0x0303. Reported by the nim-bearssl tests.
+- A server that allows only TLS 1.3 sent its `protocol_version` alert to a TLS 1.2 client in a record with the version 0x0000, which the client could not read (it ended with `BR_ERR_UNSUPPORTED_VERSION` instead of the alert). The record now has the version that the server would have chosen.
+- `docs/howto-enable-tls13.md` said the setting worked; it now says which error each side gets.
+- New test `testcrypto TLS13_VERSIONS`: seven pairs of version ranges, and the record version of the ClientHello. Each of the three changes taken out makes it fail (tried).
+- Run on 2026-12-08 (Linux x86-64, gcc 13.3, clang 18): `brssl` client and server in six pairs of version ranges; `brssl -vmin tls13` against OpenSSL 3.0.13 `s_server -tls1_3` (TLS 1.3) and `-tls1_2` (`protocol_version` alert), and OpenSSL `s_client -tls1_3`/`-tls1_2` against a `brssl` server with only TLS 1.3 (TLS 1.3; alert 70). The build with `-W -Wall -Werror` (gcc, clang), `testcrypto all`, `testx509`, `interop_server13.sh` (46 cases), `interop_openssl13.sh`, the same under the sanitizers (gcc; clang with `-fsanitize=function`; `cfi-icall`), `make T0`, `docs_check.py`, `style_check.sh` and `tlsfuzzer/run.sh`: all passed. **Not run:** GnuTLS and Go with a client or server that has only TLS 1.3; a long fuzz run.
+
 ### Tests (2026-12-07): every check of UndefinedBehaviorSanitizer is on
 - The CI job `sanitizers` no longer turns off the alignment check (gcc), and builds and runs the unit tests a second time with clang and `-fsanitize=function` (a call through a pointer to another function type). The fuzz build (`test/fuzz/build.sh`) no longer turns off the alignment and function-type checks. Both were off because of the faults mended in the change before.
 - `test/fuzz/run.sh` fails when a seed directory is empty; it started the fuzzers from nothing and passed (seen when the seed generator could not link).

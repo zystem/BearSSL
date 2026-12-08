@@ -853,8 +853,13 @@ cc: DEBUG-BLOB ( addr len -- ) {
 	read-handshake-header 2 = ifnot ERR_UNEXPECTED fail then
 
 	\ Get protocol version.
+	\ When TLS 1.3 is offered, the field says 0x0303 for TLS 1.3 too
+	\ (legacy_version), even when our minimum is TLS 1.3: the minimum is
+	\ checked below, once the extensions tell which version was chosen.
 	read16 { version }
-	version addr-version_min get16 < version addr-version_max get16 > or if
+	addr-version_min get16
+	tls13-offered? if dup 0x0303 > if drop 0x0303 then then
+	version swap < version addr-version_max get16 > or if
 		ERR_UNSUPPORTED_VERSION fail
 	then
 
@@ -1131,6 +1136,11 @@ cc: DEBUG-BLOB ( addr len -- ) {
 		0 >resume
 	else
 		0 addr-tls13_resumed set8
+		\ Not TLS 1.3: the version must not be below our minimum (a
+		\ client whose minimum is TLS 1.3 refuses TLS 1.2 here).
+		version addr-version_min get16 < if
+			ERR_UNSUPPORTED_VERSION 70 fail-as
+		then
 		\ Not TLS 1.3: the suite must not be a TLS 1.3 one, and the
 		\ downgrade sentinel must not be present if we support TLS 1.3.
 		addr-cipher_suite get16 8 u>> 0x13 = if

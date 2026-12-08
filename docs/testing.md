@@ -16,6 +16,7 @@ Linux 6.8 x86-64, gcc 13.3 and clang 18, OpenSSL 3.0.13, GnuTLS (`gnutls-cli`/`g
 | `TLS13_HRR` | RFC 8448 HelloRetryRequest trace, refusals, downgrade sentinels | same |
 | `TLS13_LOOPBACK` | client against server in one process: 3 suites, with and without client authentication, with HelloRetryRequest, resumption (full, resumed, resumed again, forgotten ticket, wrong PSK) | same |
 | `TLS13_ALERTS` | the alert that an engine sends for an error, in both roles, before and after the keys; none without TLS 1.3; the state while the alert waits; a KeyUpdate in pieces, with data in the middle, twice in one record, with a bad value; since 2026-11-28 also the level of a received alert, ClientHello messages that must be refused, messages after a ServerHello or a Finished in the same record, extensions out of place, the minimum version of the full profiles, ChangeCipherSpec records (when they are dropped and refused, also after a reset) and an empty list of signature algorithms | 2026-11-27 |
+| `TLS13_VERSIONS` | client against server in one process for seven pairs of version ranges (1.3 only, 1.2 only, both): the version chosen, or the errors of both sides when they have none in common; the record of the ClientHello says at most 0x0303 | 2026-12-08 |
 
 A test of the client against the server cannot find a label that both sides get wrong; the independent peers below did that job.
 

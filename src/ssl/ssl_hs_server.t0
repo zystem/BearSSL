@@ -1169,6 +1169,9 @@ cc: tls13-srv-make-ticket ( -- len ) {
 	addr-version_max get16
 	dup client-version-max > if drop client-version-max then
 	dup 0x0300 < if ERR_BAD_VERSION fail then
+	\ The record of the protocol_version alert has that version too
+	\ (it had 0x0000, which the client cannot read).
+	dup addr-version_out set16
 	client-version-max addr-version_min get16 < if
 		70 fail-alert
 	then
