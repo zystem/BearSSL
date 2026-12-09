@@ -12217,7 +12217,7 @@ test_TLS13_MULTIMSG(void)
 	printf("Test TLS 1.3 several messages in a record: ");
 	fflush(stdout);
 
-	for (variant = 0; variant < 4; variant ++) {
+	for (variant = 0; variant < 7; variant ++) {
 		br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
 		memset(&saved, 0, sizeof saved);
 		memset(&o, 0, sizeof o);
@@ -12248,6 +12248,34 @@ test_TLS13_MULTIMSG(void)
 				&& forge_hs_record(se, ce, pt + m1 + 7, m2 - 7),
 				"multi: a message split across two records");
 			break;
+		case 4:
+		case 5:
+			/* a ticket, then a KeyUpdate (4: nothing asked; 5: the
+			   client must answer) in the same record; the server
+			   engine did not send it, so its key is changed here */
+			pt[m1] = 24;
+			pt[m1 + 1] = 0;
+			pt[m1 + 2] = 0;
+			pt[m1 + 3] = 1;
+			pt[m1 + 4] = (unsigned char)(variant - 4);
+			H13_CHECK(forge_hs_record(se, ce, pt, m1 + 5),
+				"multi: a ticket and a KeyUpdate in one record");
+			H13_CHECK(br_ssl_engine_tls13_key_update(se, 0),
+				"multi: the key of the server changes");
+			break;
+		case 6:
+			/* a KeyUpdate must be the last message of its record:
+			   a ticket after it is refused */
+			pt[0] = 24;
+			pt[1] = 0;
+			pt[2] = 0;
+			pt[3] = 1;
+			pt[4] = 0;
+			nst_message(pt + 5, 0x10);
+			(void)forge_hs_record(se, ce, pt, 5 + m1);
+			H13_CHECK(br_ssl_engine_last_error(ce) == BR_ERR_UNEXPECTED,
+				"multi: a message after a KeyUpdate is refused");
+			continue;
 		default:
 			/* three messages, the last one split */
 			m2 = nst_message(pt + m1, 0x50);
@@ -12261,7 +12289,7 @@ test_TLS13_MULTIMSG(void)
 		H13_CHECK(br_ssl_engine_last_error(ce) == 0,
 			"multi: no error");
 		H13_CHECK(br_ssl_engine_tls13_ticket_count(ce)
-			== before + (variant == 3 ? 3 : 2),
+			== before + (variant == 3 ? 3 : variant >= 4 ? 1 : 2),
 			"multi: every ticket was read");
 		H13_CHECK(br_ssl_engine_recvrec_buf(ce, &m1) != NULL,
 			"multi: the client still takes records");

@@ -2,6 +2,12 @@
 
 Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls13.N` ([docs/releasing.md](docs/releasing.md)).
 
+## Unreleased
+
+### Tests (2026-12-09): several handshake messages in one record
+- `TLS13_MULTIMSG` also checks a ticket and a KeyUpdate in one record (nothing asked, and an answer asked) and that a message after a KeyUpdate is refused.
+- The fuzzers: `seedgen` makes seeds with a ticket (the server has a cache) written twice in one record, or split across two records, and `fuzz_tls13.c` aborts when the engine stops taking input without an error. The check fails on the code before the fix of 0.6.1-tls13.4 and passes with it. Run on 2026-12-09: seeds and 150 s of both targets, no artifact. **Not run:** a long fuzz run with the check.
+
 ## 0.6.1-tls13.4 — 2026-12-09
 
 Fix for the TLS 1.3 engine: a record that holds two handshake messages after the handshake (grpc-java sends two NewSessionTicket in one record) made it stop taking records for ever. **Upgrade if a TLS 1.3 client talks to such a server** (no error is shown: the connection only hangs). Nothing else in the library changed; the group X25519MLKEM768 is still off by default. **Not run before the release:** the items of 0.6.1-tls13.3 that are listed there as not run, and a KeyUpdate after a ticket in one record.
