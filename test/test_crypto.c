@@ -10245,7 +10245,7 @@ static const struct {
 
 #define H13_CHECK(cond, what) do { \
 		if (!(cond)) { \
-			fprintf(stderr, "TLS13_HS failed: %s\n", what); \
+			fprintf(stderr, "TLS13_HS failed: %s (line %d)\n", what, __LINE__); \
 			exit(EXIT_FAILURE); \
 		} \
 	} while (0)
@@ -12136,6 +12136,147 @@ test_TLS13_KEYUPDATE(void)
 }
 
 /*
+ * Several handshake messages in one record (RFC 8446, section 5.1): a server
+ * such as grpc-java sends two NewSessionTicket in one record. The records
+ * are made here, with the sending keys of the server engine, and given to
+ * the client; the client must take them whole (it used to leave the second
+ * message in its buffer and then accept nothing more), and a message may
+ * also be split across records.
+ */
+static size_t
+nst_message(unsigned char *d, unsigned char tag)
+{
+	size_t u = 0;
+	unsigned char t;
+
+	d[u ++] = 4;                                /* NewSessionTicket */
+	d[u ++] = 0;
+	d[u ++] = 0;
+	d[u ++] = 61;                               /* length */
+	d[u ++] = 0; d[u ++] = 0; d[u ++] = 0x1C; d[u ++] = 0x20; /* lifetime */
+	d[u ++] = 1; d[u ++] = 2; d[u ++] = 3; d[u ++] = 4;       /* age add */
+	d[u ++] = 8;                                /* nonce length */
+	for (t = 0; t < 8; t ++) {
+		d[u ++] = (unsigned char)(tag + t);
+	}
+	d[u ++] = 0;
+	d[u ++] = 40;                               /* ticket length */
+	for (t = 0; t < 40; t ++) {
+		d[u ++] = (unsigned char)(tag ^ t);
+	}
+	d[u ++] = 0;
+	d[u ++] = 0;                                /* no extensions */
+	return u;
+}
+
+/* encrypt one handshake record with the sending keys of 'se', give it to
+   'ce'; returns 1 if 'ce' took all the bytes */
+static int
+forge_hs_record(br_ssl_engine_context *se, br_ssl_engine_context *ce,
+	const unsigned char *pt, size_t n)
+{
+	static unsigned char buf[2048];
+	size_t a = 5, b = sizeof buf, len = n, off = 0;
+	unsigned char *rec;
+
+	se->out.vtable13->max_plaintext(&se->out.vtable13, &a, &b);
+	memcpy(buf + a, pt, n);
+	rec = se->out.vtable13->encrypt(&se->out.vtable13, 22, buf + a, &len);
+	while (off < len) {
+		unsigned char *rb;
+		size_t rl, k;
+
+		rb = br_ssl_engine_recvrec_buf(ce, &rl);
+		if (rb == NULL) {
+			return 0;
+		}
+		k = len - off;
+		if (k > rl) {
+			k = rl;
+		}
+		memcpy(rb, rec + off, k);
+		br_ssl_engine_recvrec_ack(ce, k);
+		off += k;
+	}
+	return 1;
+}
+
+static void
+test_TLS13_MULTIMSG(void)
+{
+	static unsigned char cachebuf[4096];
+	br_ssl_session_cache_lru lru;
+	br_ssl_session_parameters saved;
+	sess_opts o;
+	br_ssl_engine_context *ce, *se;
+	unsigned char pt[256];
+	size_t m1, m2;
+	int variant, errs;
+	size_t before;
+
+	printf("Test TLS 1.3 several messages in a record: ");
+	fflush(stdout);
+
+	for (variant = 0; variant < 4; variant ++) {
+		br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
+		memset(&saved, 0, sizeof saved);
+		memset(&o, 0, sizeof o);
+		o.salt = (unsigned char)(110 + variant);
+		o.suite = 0x1301;
+		sess_setup(&o, &saved, &lru, &ce, &se);
+		loop_pump(ce, se);
+		H13_CHECK(br_ssl_engine_last_error(ce) == 0
+			&& br_ssl_engine_last_error(se) == 0, "multi: handshake");
+		before = br_ssl_engine_tls13_ticket_count(ce);
+		m1 = nst_message(pt, 0x10);
+		m2 = nst_message(pt + m1, 0x50);
+		switch (variant) {
+		case 0:
+			/* the control: one message in each record */
+			H13_CHECK(forge_hs_record(se, ce, pt, m1)
+				&& forge_hs_record(se, ce, pt + m1, m2),
+				"multi: two records, each one taken");
+			break;
+		case 1:
+			/* two messages in one record */
+			H13_CHECK(forge_hs_record(se, ce, pt, m1 + m2),
+				"multi: one record with two tickets is taken");
+			break;
+		case 2:
+			/* the second message starts in the first record */
+			H13_CHECK(forge_hs_record(se, ce, pt, m1 + 7)
+				&& forge_hs_record(se, ce, pt + m1 + 7, m2 - 7),
+				"multi: a message split across two records");
+			break;
+		default:
+			/* three messages, the last one split */
+			m2 = nst_message(pt + m1, 0x50);
+			nst_message(pt + m1 + m2, 0x90);
+			H13_CHECK(forge_hs_record(se, ce, pt, 2 * m1 + m2 / 2)
+				&& forge_hs_record(se, ce, pt + 2 * m1 + m2 / 2,
+					3 * m1 - (2 * m1 + m2 / 2)),
+				"multi: three messages, the last one split");
+			break;
+		}
+		H13_CHECK(br_ssl_engine_last_error(ce) == 0,
+			"multi: no error");
+		H13_CHECK(br_ssl_engine_tls13_ticket_count(ce)
+			== before + (variant == 3 ? 3 : 2),
+			"multi: every ticket was read");
+		H13_CHECK(br_ssl_engine_recvrec_buf(ce, &m1) != NULL,
+			"multi: the client still takes records");
+		errs = 0;
+		H13_CHECK(ku_send(se, ce, "after the tickets", &errs) == 1
+			&& errs == 0, "multi: data from the server after them");
+		H13_CHECK(ku_send(ce, se, "and to the server", &errs) == 1
+			&& errs == 0, "multi: data to the server after them");
+	}
+
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
  * The secrets of a TLS 1.3 connection are wiped: the handshake secrets, the
  * master secret, the PSK and the key exchange values when the handshake is
  * over, everything when the connection ends.
@@ -13706,6 +13847,7 @@ static const struct {
 	STU(TLS13_HYBRID),
 	STU(TLS13_VERSIONS),
 	STU(TLS13_KEYUPDATE),
+	STU(TLS13_MULTIMSG),
 	STU(TLS13_WIPE),
 	STU(TLS13_TAMPER),
 	STU(TLS13_CACHE),

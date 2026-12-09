@@ -4,6 +4,10 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Fixed (2026-12-09): the TLS 1.3 engine stopped when a record held two handshake messages
+- After the handshake the engine took one handshake message for each wake-up. A server that sends two NewSessionTicket in one record (grpc-java, found by the nim-grpc project) left the second message in the input buffer; nothing woke the engine for bytes that were already there, and it accepted no more records for ever (state `SENDAPP` only, no error). `main13` now looks at the input first and reads on while a record has bytes left (client and server). A message split across records worked before and still does. A KeyUpdate still must be the last message of its record.
+- New test `TLS13_MULTIMSG` (records made with the sending keys of the server engine). Run on 2026-12-09: it fails without the change (the second ticket is not read) and passes with it; the other `TLS13_*` tests pass; `brssl` against the grpc-java 1.85.1 `TestServiceServer` reads data after its tickets. **Not run:** a KeyUpdate after a ticket in one record, the fuzz targets with several messages in a record, the Go and OpenSSL interop matrix on this change.
+
 ### Changed (2026-12-09): macOS is no longer a condition of a release
 - GitHub had no macOS runner for the job `portability (macos-arm64)` five times in two days (pull requests 27, 29, 30 and the release runs of both tags), and a release waited each time for a hand-made rerun. The job left `ci.yml` (which the release workflow runs) for the new workflow `macos.yml`: the same build and tests on pull requests and `master`, for information, and every 6 hours on the latest release until one run passes. A pass sets the commit status "macOS build" on the release's commit and that release is not built again; a failure that is not a missing runner opens an issue. Decided by the owner on 2026-12-09.
 - Run on 2026-12-09: the workflows parse. **Not run:** `macos.yml` on GitHub (it runs on this pull request and then every 6 hours), the status and the issue it writes.

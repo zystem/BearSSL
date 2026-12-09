@@ -19,6 +19,7 @@ Linux 6.8 x86-64, gcc 13.3 and clang 18, OpenSSL 3.0.13, GnuTLS (`gnutls-cli`/`g
 | `TLS13_VERSIONS` | client against server in one process for seven pairs of version ranges (1.3 only, 1.2 only, both): the version chosen, or the errors of both sides when they have none in common; the record of the ClientHello says at most 0x0303 | 2026-12-08 |
 | `MLKEM768` | ML-KEM-768 against Go's `crypto/mlkem` (vectors made by `test/mlkem/govectors.go`): the key pair from a seed, a ciphertext of Go, ours decapsulated by Go; a changed ciphertext, a key with a coefficient >= q, a small work area; the work area is cleared | 2026-12-08 |
 | `TLS13_HYBRID` | X25519MLKEM768 client against server in one process: both sides (and a resumption), one side only (X25519), a HelloRetryRequest for the group, an ML-KEM key that is not valid (alert 47); the work areas are cleared | 2026-12-08 |
+| `TLS13_MULTIMSG` | several handshake messages in one record after the handshake (RFC 8446 section 5.1): the records are made with the sending keys of the server engine and given to the client; two NewSessionTicket in one record, one split across two records, three with the last split, and one per record as the control; the client reads every ticket, still takes records, and data goes both ways after them | 2026-12-09 |
 
 A test of the client against the server cannot find a label that both sides get wrong; the independent peers below did that job.
 
