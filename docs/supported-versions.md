@@ -52,7 +52,8 @@ Not run: Windows, 32-bit ARM, bare metal and other microcontrollers. The new cod
 
 | Release | Based on upstream | State |
 |---|---|---|
-| `v0.6.1-tls13.3` (2026-12-09) | `7bea48e` | latest, supported ([SECURITY.md](../SECURITY.md)) |
+| `v0.6.1-tls13.4` (2026-12-09) | `7bea48e` | latest, supported ([SECURITY.md](../SECURITY.md)) |
+| `v0.6.1-tls13.3` (2026-12-09) | `7bea48e` | supported until 2027-01-08, for fixes of high and critical problems only; **upgrade: a TLS 1.3 client stops when a record holds two handshake messages (two tickets of grpc-java)** |
 | `v0.6.1-tls13.2` (2026-12-08) | `7bea48e` | supported until 2027-01-08, for fixes of high and critical problems only |
 | `v0.6.1-tls13.1` (2026-11-22) | `7bea48e` | supported until 2027-01-07, for fixes of high and critical problems only; **upgrade: a client or a server that allows only TLS 1.3 does not work** |
 | `v0.6.1-tls13.0` (2026-11-20) | `7bea48e` | supported until 2026-12-22, for fixes of high and critical problems only; **upgrade: it accepts an X25519 key share of small order** |

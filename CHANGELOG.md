@@ -2,7 +2,11 @@
 
 Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls13.N` ([docs/releasing.md](docs/releasing.md)).
 
-## Unreleased
+## 0.6.1-tls13.4 — 2026-12-09
+
+Fix for the TLS 1.3 engine: a record that holds two handshake messages after the handshake (grpc-java sends two NewSessionTicket in one record) made it stop taking records for ever. **Upgrade if a TLS 1.3 client talks to such a server** (no error is shown: the connection only hangs). Nothing else in the library changed; the group X25519MLKEM768 is still off by default. **Not run before the release:** the items of 0.6.1-tls13.3 that are listed there as not run, and a KeyUpdate after a ticket in one record.
+
+**Support:** `v0.6.1-tls13.3` and `v0.6.1-tls13.2` are supported until 2027-01-08, `v0.6.1-tls13.1` until 2027-01-07 and `v0.6.1-tls13.0` until 2026-12-22, for fixes of High and Critical problems only ([SECURITY.md](SECURITY.md)).
 
 ### Fixed (2026-12-09): the TLS 1.3 engine stopped when a record held two handshake messages
 - After the handshake the engine took one handshake message for each wake-up. A server that sends two NewSessionTicket in one record (grpc-java, found by the nim-grpc project) left the second message in the input buffer; nothing woke the engine for bytes that were already there, and it accepted no more records for ever (state `SENDAPP` only, no error). `main13` now looks at the input first and reads on while a record has bytes left (client and server). A message split across records worked before and still does. A KeyUpdate still must be the last message of its record.
