@@ -155,6 +155,15 @@ All 16 workers ran their full time; no line of a sanitizer error is in their log
 
 The summary of `run.sh` (`run.out`) says for each target: 0 artifacts and 8 of 8 jobs finished. All 16 workers ran their full time (86 401 s); no line of a sanitizer error or of LeakSanitizer is in their logs. Not recorded: the exit status of `run.sh` itself. The server's slowest worker made 7.5 million runs and the fastest 13.4 million; the cause was not looked for. The sums are made of the "Done ... runs" line of each worker.
 
+**The 24 hour run of commit `9e06e87`** (read on 2026-12-10 at 01:06 +02:00), `master` after pull request 28, the code of release `v0.6.1-tls13.2`: 192.168.100.4, `test/fuzz/run.sh` of that commit (leak detection on), both targets at the same time, 8 workers each, `nice 19`, 86 400 s each, binaries built with clang 18 on the workstation and copied, from 2026-12-08 20:37 to 12-09 20:37 (+02:00). It began with 20 new seeds per target (the seed of 3DES is gone) and the corpus of the run of `a100900`. It is **not** a run of the code of `0.6.1-tls13.3` (the group X25519MLKEM768, no seeds for it) or of `0.6.1-tls13.4` (the fix for several messages in a record, no seeds with tickets): those are not fuzzed for long yet.
+
+| Target | Runs, all workers | Per worker | Corpus at the end | Coverage (`cov` / `ft`, last line of worker 0) | Artifacts |
+|---|---|---|---|---|---|
+| client | 76 546 792 | 8 355 421 to 11 371 892 | 28 033 | 1491 / 4826 | **none** |
+| server | 80 446 439 | 7 934 434 to 11 960 347 | 33 874 | 1581 / 5019 | **none** |
+
+`run.out` says for each target: 0 artifacts and 8 of 8 jobs finished. All 16 workers ran their full time (86 401 s); the 16 logs hold no line of a sanitizer error or of LeakSanitizer (searched for `ERROR`, `runtime error` and `LeakSanitizer`), and `artifacts-client` and `artifacts-server` are empty. The sums are made of the "Done ... runs" line of each worker. Not recorded: the exit status of `run.sh` itself.
+
 ## Size and speed (2026-11-20, one machine)
 
 | | upstream `7bea48e` | this fork |
