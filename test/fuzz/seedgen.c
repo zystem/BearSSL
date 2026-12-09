@@ -164,6 +164,36 @@ try_decrypt(decryptor *d, br_ssl_engine_context *writer, int epoch,
  * Convert the records written by 'writer' (a stream of bytes) to the
  * fuzz format, appending to 'out'.
  */
+/*
+ * 0: the records are written as they were; 1: a NewSessionTicket is written
+ * twice in one record (as grpc-java sends two); 2: the same, but the second
+ * copy is split across two records. The engines must read on in the record
+ * for the next message of the same record (see main13 in ssl_hs_common.t0).
+ */
+static int nst_mode;
+
+/*
+ * A record of the fuzzing format: the plaintext, then the inner content type
+ * and 16 dummy tag bytes.
+ */
+static void
+add_prot(stream *out, const unsigned char *pt, size_t ptlen, int ity)
+{
+	unsigned char hdr[5];
+	unsigned char t = (unsigned char)ity;
+	unsigned char dummy[16];
+
+	hdr[0] = 23;
+	hdr[1] = 3;
+	hdr[2] = 3;
+	br_enc16be(hdr + 3, (unsigned)(ptlen + 1 + 16));
+	add(out, hdr, 5);
+	add(out, pt, ptlen);
+	add(out, &t, 1);
+	memset(dummy, 0, sizeof dummy);
+	add(out, dummy, 16);
+}
+
 static void
 convert(decryptor *d, br_ssl_engine_context *writer,
 	const unsigned char *rec, size_t len, stream *out)
@@ -184,9 +214,6 @@ convert(decryptor *d, br_ssl_engine_context *writer,
 		if (type != 23 || !writer->tls13_out) {
 			add(out, rec + off, 5 + rl);
 		} else {
-			unsigned char hdr[5];
-			unsigned char dummy[16];
-
 			memcpy(body, rec + off + 5, rl);
 			if (!try_decrypt(d, writer, d->epoch, body, rl, &pt,
 				&ptlen, &ity))
@@ -200,19 +227,23 @@ convert(decryptor *d, br_ssl_engine_context *writer,
 					exit(1);
 				}
 			}
-			hdr[0] = 23;
-			hdr[1] = 3;
-			hdr[2] = 3;
-			br_enc16be(hdr + 3, (unsigned)(ptlen + 1 + 16));
-			add(out, hdr, 5);
-			add(out, pt, ptlen);
+			if (nst_mode != 0 && ity == 22 && ptlen > 12 && ptlen < 2000
+				&& pt[0] == 4)
 			{
-				unsigned char t = (unsigned char)ity;
+				unsigned char two[4000];
 
-				add(out, &t, 1);
+				memcpy(two, pt, ptlen);
+				memcpy(two + ptlen, pt, ptlen);
+				if (nst_mode == 1) {
+					add_prot(out, two, 2 * ptlen, ity);
+				} else {
+					add_prot(out, two, ptlen + 9, ity);
+					add_prot(out, two + ptlen + 9,
+						ptlen - 9, ity);
+				}
+			} else {
+				add_prot(out, pt, ptlen, ity);
 			}
-			memset(dummy, 0, sizeof dummy);
-			add(out, dummy, 16);
 		}
 		off += 5 + rl;
 	}
@@ -362,6 +393,10 @@ run_hy(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 		br_ssl_engine_set_session_parameters(ce, &sp);
 		fuzz_server_cache(&sc, &lru, lru_buf, sizeof lru_buf);
 	}
+	if (!resume && nst_mode != 0) {
+		/* a cache makes the server send a ticket after the handshake */
+		fuzz_server_cache(&sc, &lru, lru_buf, sizeof lru_buf);
+	}
 	br_ssl_client_reset(&cc, "localhost", resume);
 	br_ssl_server_reset(&sc);
 
@@ -481,6 +516,12 @@ run_hy(const char *dir, int num, const uint16_t *suites, int mtls, int hrr,
 			u ? "server" : "client", num, mtls ? "-mtls" : "",
 			hrr ? "-hrr" : "", resume ? "-resume" : "",
 			hy == 1 ? "-mlkem" : hy == 2 ? "-mlkem-hrr" : "");
+		if (nst_mode != 0) {
+			size_t n = strlen(name);
+
+			snprintf(name + n, sizeof name - n, "-nst%s",
+				nst_mode == 1 ? "2" : "split");
+		}
 		f = fopen(name, "wb");
 		if (f == NULL) {
 			perror(name);
@@ -558,5 +599,13 @@ main(int argc, char **argv)
 	run_hy(argv[1], 1, SUITES1, 1, 0, 0, 1);
 	run_hy(argv[1], 1, SUITES1, 0, 0, 1, 1);
 	run_hy(argv[1], 1, SUITES1, 0, 0, 0, 2);
+	/* two NewSessionTicket in one record; the second one split */
+	for (nst_mode = 1; nst_mode <= 2; nst_mode ++) {
+		for (i = 0; i < 3; i ++) {
+			run(argv[1], i + 1, su[i], 0, 0, 0);
+		}
+		run_hy(argv[1], 1, SUITES1, 0, 0, 0, 1);
+	}
+	nst_mode = 0;
 	return 0;
 }

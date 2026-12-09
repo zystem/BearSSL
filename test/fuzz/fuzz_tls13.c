@@ -261,6 +261,18 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t len)
 			off += n;
 			continue;
 		}
+		/*
+		 * Nothing to send, nothing to read, no room for a record, not
+		 * closed, no error, and bytes left (in the input, or in the
+		 * record that is being read): the engine has stopped taking
+		 * input, as when the second of two handshake messages of a
+		 * record was left unread. It is a fault, whatever the input.
+		 */
+		if ((off < len || eng->ixa != eng->ixb) && !(st & BR_SSL_CLOSED)
+			&& br_ssl_engine_last_error(eng) == 0)
+		{
+			abort();
+		}
 		break;
 	}
 	return 0;
