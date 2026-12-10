@@ -8,6 +8,9 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 - `TLS13_MULTIMSG` also checks a ticket and a KeyUpdate in one record (nothing asked, and an answer asked) and that a message after a KeyUpdate is refused.
 - The fuzzers: `seedgen` makes seeds with a ticket (the server has a cache) written twice in one record, or split across two records, and `fuzz_tls13.c` aborts when the engine stops taking input without an error. The check fails on the code before the fix of 0.6.1-tls13.4 and passes with it. Run on 2026-12-09: seeds and 150 s of both targets, no artifact. **Not run:** a long fuzz run with the check.
 
+### Tests (2026-12-10): X25519MLKEM768 against OpenSSL 3.5
+- `test/interop_openssl35_mlkem.py` (Python, JUnit XML): OpenSSL 3.5's `s_client` and `s_server` in both roles, 9 cases. Run on 2026-12-10 with OpenSSL 3.5.10: all pass, 5 runs in a row. **Not run:** it is not in CI (the runners have OpenSSL 3.0); resumption with the hybrid group. A constant-time check of ML-KEM with MemorySanitizer was tried and dropped (its control case was not caught); see [howto-post-quantum.md](docs/howto-post-quantum.md).
+
 ### Docs (2026-12-10)
 - [testing.md](docs/testing.md): the result of the 24 hour fuzz run of `9e06e87` (the code of `0.6.1-tls13.2`): no artifact.
 - [verifying-releases.md](docs/verifying-releases.md): the verification of `0.6.1-tls13.2`, `.3` and `.4`.

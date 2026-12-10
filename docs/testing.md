@@ -30,6 +30,7 @@ A test of the client against the server cannot find a label that both sides get 
 | `sh test/interop_openssl13.sh` (our client, OpenSSL server) | 14 | all pass |
 | `sh test/interop_server13.sh` (our server and our client, against OpenSSL, GnuTLS and Go, including mutual TLS, HelloRetryRequest and resumption) | 31 | all pass, also under ASan + UBSan |
 | `python3 -I test/interop_mlkem.py` (X25519MLKEM768 against Go's `crypto/tls` 1.24, both roles, JUnit XML) | 8 | all pass (2026-12-08) |
+| `python3 -I test/interop_openssl35_mlkem.py` (X25519MLKEM768 against OpenSSL 3.5.10 `s_client` and `s_server`, both roles, a 200 000-byte file, a hybrid group that we do not have, JUnit XML; the binary is `OPENSSL35`, default `/opt/openssl-3.5/bin/openssl`) | 9 | all pass, 5 runs in a row (2026-12-10) |
 | `python3 -I test/pq_check.py` (the copy of mlkem-native against its checksums; no ML-KEM code linked without `br_ssl_engine_set_tls13_mlkem768()`, JUnit XML) | 3 | all pass (2026-12-08) |
 
 grpc-go v1.75.1 and nim-grpc, over TLS and mutual TLS: 21 cases (grpc-go client against nim-grpc server) and 18 cases (nim-grpc client against grpc-go server, with `--lenient-compression`) pass. nim-grpc's own 23 test programs pass on a scratch copy, and `tests/ttls.nim` 29 of 29 including resumption.
