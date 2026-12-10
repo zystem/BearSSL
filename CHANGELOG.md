@@ -14,6 +14,10 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 ### Tests (2026-12-10): constant time of ML-KEM under Valgrind
 - `test/mlkem_ct.c` and `test/mlkem_ct.py` (JUnit XML): the secret inputs of `br_mlkem768_keygen()`, `_encaps()` and `_decaps()` are marked undefined and memcheck reports a branch or an address that depends on them; gcc and clang 18, `-O0` to `-O3` and `-Os`. Run on 2026-12-10 (valgrind 3.22.0): 50 cases pass, none reported; the control (a branch on a secret byte) is reported in every build. **Not run:** other inputs, CPUs and compilers; the speed of single instructions; not in CI.
 
+### Tests (2026-12-10): NIST ACVP vectors for ML-KEM-768, SPDX validation
+- `test/mlkem_acvp.c` and `test/mlkem_acvp.py` (`--fetch` gets the vectors of `usnistgov/ACVP-Server` at a fixed commit and checks their SHA-256; JUnit XML): key generation, encapsulation, decapsulation and the two key checks of ML-KEM-768. Run on 2026-12-10: 80 of 80 pass. **Not run:** ML-KEM-512 and -1024 (the library has only 768); in CI.
+- `test/spdx_check.py` (JUnit XML): the SBOM of a release against the SPDX project's `pyspdxtools`, with two controls that must be refused. Run on 2026-12-10: the SBOMs of `0.6.1-tls13.2`, `.3` and `.4` pass. **Not run:** in the release workflow.
+
 ### Docs (2026-12-10)
 - [testing.md](docs/testing.md): the result of the 24 hour fuzz run of `9e06e87` (the code of `0.6.1-tls13.2`): no artifact.
 - [verifying-releases.md](docs/verifying-releases.md): the verification of `0.6.1-tls13.2`, `.3` and `.4`.

@@ -32,6 +32,8 @@ A test of the client against the server cannot find a label that both sides get 
 | `python3 -I test/interop_mlkem.py` (X25519MLKEM768 against Go's `crypto/tls` 1.24, both roles, JUnit XML) | 8 | all pass (2026-12-08) |
 | `python3 -I test/interop_openssl35_mlkem.py` (X25519MLKEM768 against OpenSSL 3.5.10 `s_client` and `s_server`, both roles, a 200 000-byte file, a hybrid group that we do not have, JUnit XML; the binary is `OPENSSL35`, default `/opt/openssl-3.5/bin/openssl`) | 9 | all pass, 5 runs in a row (2026-12-10) |
 | `python3 -I test/mlkem_ct.py` (constant time of ML-KEM-768 under Valgrind: keygen, encaps, decaps, decaps of a changed ciphertext, gcc and clang 18 at five optimisation levels, each with a control that must be reported, JUnit XML) | 50 | all pass (2026-12-10) |
+| `python3 -I test/mlkem_acvp.py --fetch` (ML-KEM-768 against the NIST ACVP vectors: key generation, encapsulation, decapsulation, key checks; JUnit XML) | 80 | all pass (2026-12-10) |
+| `python3 -I test/spdx_check.py SBOM...` (the SBOM of a release against `pyspdxtools`, with two controls that must be refused; JUnit XML) | 3 + 2 | all pass for `tls13.2`, `.3`, `.4` (2026-12-10) |
 | `python3 -I test/pq_check.py` (the copy of mlkem-native against its checksums; no ML-KEM code linked without `br_ssl_engine_set_tls13_mlkem768()`, JUnit XML) | 3 | all pass (2026-12-08) |
 
 grpc-go v1.75.1 and nim-grpc, over TLS and mutual TLS: 21 cases (grpc-go client against nim-grpc server) and 18 cases (nim-grpc client against grpc-go server, with `--lenient-compression`) pass. nim-grpc's own 23 test programs pass on a scratch copy, and `tests/ttls.nim` 29 of 29 including resumption.
