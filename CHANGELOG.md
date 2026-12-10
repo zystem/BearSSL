@@ -11,6 +11,9 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 ### Tests (2026-12-10): X25519MLKEM768 against OpenSSL 3.5
 - `test/interop_openssl35_mlkem.py` (Python, JUnit XML): OpenSSL 3.5's `s_client` and `s_server` in both roles, 9 cases. Run on 2026-12-10 with OpenSSL 3.5.10: all pass, 5 runs in a row. **Not run:** it is not in CI (the runners have OpenSSL 3.0); resumption with the hybrid group. A constant-time check of ML-KEM with MemorySanitizer was tried and dropped (its control case was not caught); see [howto-post-quantum.md](docs/howto-post-quantum.md).
 
+### Tests (2026-12-10): constant time of ML-KEM under Valgrind
+- `test/mlkem_ct.c` and `test/mlkem_ct.py` (JUnit XML): the secret inputs of `br_mlkem768_keygen()`, `_encaps()` and `_decaps()` are marked undefined and memcheck reports a branch or an address that depends on them; gcc and clang 18, `-O0` to `-O3` and `-Os`. Run on 2026-12-10 (valgrind 3.22.0): 50 cases pass, none reported; the control (a branch on a secret byte) is reported in every build. **Not run:** other inputs, CPUs and compilers; the speed of single instructions; not in CI.
+
 ### Docs (2026-12-10)
 - [testing.md](docs/testing.md): the result of the 24 hour fuzz run of `9e06e87` (the code of `0.6.1-tls13.2`): no artifact.
 - [verifying-releases.md](docs/verifying-releases.md): the verification of `0.6.1-tls13.2`, `.3` and `.4`.
