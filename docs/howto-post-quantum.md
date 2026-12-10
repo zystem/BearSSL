@@ -56,4 +56,11 @@ Run on 2026-12-08 (Linux x86-64, gcc 13.3, clang 18, Go 1.24.2):
 - `testcrypto MLKEM768`: the key pair from a seed, a ciphertext of Go's `crypto/mlkem` and the reverse match Go; a changed ciphertext gives another secret; a key with a coefficient ≥ q is refused; a small work area fails; the work area is cleared.
 - `testcrypto TLS13_HYBRID`: both sides, one side only, a HelloRetryRequest for the group, a resumption, a key that is not valid (alert 47); the work areas are cleared.
 - `test/interop_mlkem.py`: Go's `crypto/tls` in both roles, 8 cases (Go set to the hybrid group only, so a handshake that works used it; our side without it is refused).
-- **Not run:** the NIST ACVP vectors; constant time of the ML-KEM code (valgrind is not installed; the portable C of mlkem-native has no proof of constant time); 32-bit, ARM, Windows; OpenSSL 3.5 and other peers; a long fuzz run with the hybrid group; tlsfuzzer's ML-KEM scripts.
+Run on 2026-12-10 (Linux x86-64, OpenSSL 3.5.10, `build/brssl` of `master` 49c79d9):
+
+- `test/interop_openssl35_mlkem.py`: OpenSSL 3.5's `s_client` and `s_server` in both roles, 9 cases, 5 runs in a row, all pass: a client with the hybrid group only, with the default groups, and with an X25519 share that lists both (a HelloRetryRequest for the hybrid group); a client that offers only `SecP256r1MLKEM768` (a hybrid group that we do not have) and our side without the group are refused; our client gets a 200 000-byte file from `s_server` with the hybrid group, with the default groups, and falls back to X25519 when the server has only that.
+
+**Not run:**
+- The NIST ACVP vectors (they have to be downloaded).
+- Constant time of the ML-KEM code. valgrind is not installed. A try with MemorySanitizer (the secret inputs marked as uninitialised, using the annotations that mlkem-native has for valgrind) **does not work and was dropped**: its control case, a branch on a secret byte of the shared secret, was not reported. MemorySanitizer tracks each bit of a value by itself, so a secret does not follow a carry or a shift (`montgomery_reduce` shifts the marked bits out); a "no report" from it would mean nothing. The portable C of mlkem-native has no proof of constant time here.
+- 32-bit, ARM, Windows; resumption with OpenSSL's hybrid group; other peers than Go and OpenSSL 3.5; a long fuzz run with the hybrid group; tlsfuzzer's ML-KEM scripts.
