@@ -56,6 +56,7 @@ Run on 2026-12-08 (Linux x86-64, gcc 13.3, clang 18, Go 1.24.2):
 - `testcrypto MLKEM768`: the key pair from a seed, a ciphertext of Go's `crypto/mlkem` and the reverse match Go; a changed ciphertext gives another secret; a key with a coefficient ≥ q is refused; a small work area fails; the work area is cleared.
 - `testcrypto TLS13_HYBRID`: both sides, one side only, a HelloRetryRequest for the group, a resumption, a key that is not valid (alert 47); the work areas are cleared.
 - `test/interop_mlkem.py`: Go's `crypto/tls` in both roles, 8 cases (Go set to the hybrid group only, so a handshake that works used it; our side without it is refused).
+
 Run on 2026-12-10 (Linux x86-64, OpenSSL 3.5.10, `build/brssl` of `master` 49c79d9):
 
 - `test/interop_openssl35_mlkem.py`: OpenSSL 3.5's `s_client` and `s_server` in both roles, 9 cases, 5 runs in a row, all pass: a client with the hybrid group only, with the default groups, and with an X25519 share that lists both (a HelloRetryRequest for the hybrid group); a client that offers only `SecP256r1MLKEM768` (a hybrid group that we do not have) and our side without the group are refused; our client gets a 200 000-byte file from `s_server` with the hybrid group, with the default groups, and falls back to X25519 when the server has only that.
@@ -64,7 +65,11 @@ Run on 2026-12-10 (Linux x86-64, valgrind 3.22.0, gcc 13 and clang 18):
 
 - `test/mlkem_ct.py`: constant time of the ML-KEM code under Valgrind's memcheck (the method of ctgrind: the seed, the coins and the secret key are marked as undefined, so memcheck reports a branch or an address that depends on them; the public outputs are marked as defined; mlkem-native's own marks are on, `MLK_CONFIG_CT_TESTING_ENABLED`). `br_mlkem768_keygen()`, `_encaps()`, `_decaps()` and `_decaps()` with a changed ciphertext, built from `src/pq/mlkem768.c` with gcc and clang 18 at `-O0`, `-O1`, `-O2`, `-O3` and `-Os`: 50 cases pass, none reported. Each build also runs a control that branches on a byte of the shared secret on purpose, and Valgrind reports it every time (a try with MemorySanitizer did not, and was dropped: it does not follow a secret through carries and shifts). The result is of one seed, one set of coins and one ciphertext, not of all inputs; Valgrind sees branches and addresses, not the speed of an instruction.
 
+Run on 2026-12-10 (Linux x86-64, gcc 13):
+
+- `test/mlkem_acvp.py --fetch`: the NIST ACVP vectors for ML-KEM-768 (`usnistgov/ACVP-Server`, commit `c719d09`, the files are fetched and their SHA-256 checked): 80 tests, all pass: key generation from d and z (25), encapsulation (25), decapsulation with the implicit rejection (10), the check of an encapsulation key (10) and of a decapsulation key (10). A control that changes one expected value is reported (checked by hand: two altered values gave two failures). Only the ML-KEM-768 groups are run; the vectors are not kept in the repository.
+- `test/spdx_check.py`: the SBOMs of `v0.6.1-tls13.2`, `.3` and `.4` pass the validator of the SPDX project (`pyspdxtools` of spdx-tools 0.8.5, SPDX 2.3, made by syft 1.57.2); two altered copies (an invalid SPDXID, a relationship to an element that is not there) are refused.
+
 **Not run:**
-- The NIST ACVP vectors (they have to be downloaded).
 - Constant time of the ML-KEM code, beyond what Valgrind can see: a secret-dependent instruction that is slow on some CPUs (a division, a variable-time multiplication), other inputs than the fixed ones, other CPUs and compilers than x86-64 with gcc and clang 18, the code of a release build with other flags. The portable C of mlkem-native has no proof of constant time here.
 - 32-bit, ARM, Windows; resumption with OpenSSL's hybrid group; other peers than Go and OpenSSL 3.5; a long fuzz run with the hybrid group; tlsfuzzer's ML-KEM scripts.
