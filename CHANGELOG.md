@@ -18,6 +18,9 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 - `test/mlkem_acvp.c` and `test/mlkem_acvp.py` (`--fetch` gets the vectors of `usnistgov/ACVP-Server` at a fixed commit and checks their SHA-256; JUnit XML): key generation, encapsulation, decapsulation and the two key checks of ML-KEM-768. Run on 2026-12-10: 80 of 80 pass. **Not run:** ML-KEM-512 and -1024 (the library has only 768); in CI.
 - `test/spdx_check.py` (JUnit XML): the SBOM of a release against the SPDX project's `pyspdxtools`, with two controls that must be refused. Run on 2026-12-10: the SBOMs of `0.6.1-tls13.2`, `.3` and `.4` pass. **Not run:** in the release workflow.
 
+### CI (2026-12-11): jobs for the ML-KEM checks
+- `ci.yml`: job `pq-checks` (OpenSSL 3.5 built by `test/openssl35_build.py` from the source release with its SHA-256 checked; the interop test, the constant-time check under Valgrind and the ACVP vectors) and job `sbom` (the release's SBOM against `pyspdxtools`). Run on GitHub on 2026-12-11: both pass (9, 50 and 80 cases, and the SBOM check). **Not run:** the archive's SHA-256 against the OpenSSL release page; see [docs/testing.md](docs/testing.md).
+
 ### Docs (2026-12-10)
 - [testing.md](docs/testing.md): the result of the 24 hour fuzz run of `9e06e87` (the code of `0.6.1-tls13.2`): no artifact.
 - [verifying-releases.md](docs/verifying-releases.md): the verification of `0.6.1-tls13.2`, `.3` and `.4`.

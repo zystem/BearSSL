@@ -71,5 +71,6 @@ Run on 2026-12-10 (Linux x86-64, gcc 13):
 - `test/spdx_check.py`: the SBOMs of `v0.6.1-tls13.2`, `.3` and `.4` pass the validator of the SPDX project (`pyspdxtools` of spdx-tools 0.8.5, SPDX 2.3, made by syft 1.57.2); two altered copies (an invalid SPDXID, a relationship to an element that is not there) are refused.
 
 **Not run:**
+- The OpenSSL 3.5 interop test, the Valgrind check and the ACVP vectors run in CI (job `pq-checks`; first run 2026-12-11, all pass), but they are not required checks of `master`.
 - Constant time of the ML-KEM code, beyond what Valgrind can see: a secret-dependent instruction that is slow on some CPUs (a division, a variable-time multiplication), other inputs than the fixed ones, other CPUs and compilers than x86-64 with gcc and clang 18, the code of a release build with other flags. The portable C of mlkem-native has no proof of constant time here.
 - 32-bit, ARM, Windows; resumption with OpenSSL's hybrid group; other peers than Go and OpenSSL 3.5; a long fuzz run with the hybrid group; tlsfuzzer's ML-KEM scripts.
