@@ -196,3 +196,55 @@ jobs:
         run: |
           make T0
           git diff --exit-code -- src
+
+  # ML-KEM and X25519MLKEM768 against what is not in the repository: OpenSSL 3.5 (built from its
+  # source release, the SHA-256 checked; the runner has 3.0), constant time under Valgrind, and the
+  # NIST ACVP vectors (fetched from a fixed commit, SHA-256 checked); the results are JUnit XML
+  pq-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Valgrind
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind
+      - run: make -j"$(nproc)"
+      - name: OpenSSL 3.5 from source
+        run: python3 -I test/openssl35_build.py "$RUNNER_TEMP/openssl-3.5"
+      - name: X25519MLKEM768 against OpenSSL 3.5, both roles (JUnit XML)
+        env:
+          OPENSSL35: ${{ runner.temp }}/openssl-3.5/bin/openssl
+        run: python3 -I test/interop_openssl35_mlkem.py -o interop_openssl35_mlkem.xml
+      - name: ML-KEM constant time under Valgrind (JUnit XML)
+        run: python3 -I test/mlkem_ct.py -o mlkem_ct.xml
+      - name: ML-KEM-768 against the NIST ACVP vectors (JUnit XML)
+        run: python3 -I test/mlkem_acvp.py --fetch -o mlkem_acvp.xml
+
+  # the SBOM that the release will carry (made the same way as in release.yml) against the validator
+  # of the SPDX project, with two controls that it must refuse
+  sbom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: bearssl-tls13.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Add the copied code to the SBOM
+        run: python3 -I .github/sbom_vendored.py bearssl-tls13.spdx.json
+      - name: Validator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/spdx"
+          "$RUNNER_TEMP/spdx/bin/pip" -q install spdx-tools==0.8.5
+      - name: Validate (JUnit XML)
+        run: python3 -I test/spdx_check.py -t "$RUNNER_TEMP/spdx/bin/pyspdxtools" -o spdx_check.xml bearssl-tls13.spdx.json
