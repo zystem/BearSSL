@@ -33,7 +33,7 @@ jobs:
       - name: Documents (the commands they show and what they print)
         run: python3 -I test/docs_check.py -o docs_check.xml
       - name: TLS 1.3 client against OpenSSL
-        run: sh test/interop_openssl13.sh
+        run: python3 -I test/interop_openssl13.py
       - name: Seeds of the fuzz targets can be made
         run: python3 -I test/fuzz/mkseeds.py
       - name: Coding standard of the files this fork added
@@ -107,7 +107,7 @@ jobs:
       - name: tlsfuzzer scripts that must pass
         run: |
           sudo apt-get -qq install -y python3-venv
-          sh test/tlsfuzzer/run.sh "$RUNNER_TEMP/tlsfuzzer"
+          python3 -I test/tlsfuzzer/run.py "$RUNNER_TEMP/tlsfuzzer"
 
   # coverage of src/ and of the TLS 1.3 C files by the tests; fails below the floors
   coverage:
@@ -122,7 +122,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gnutls-bin
       - name: Run the tests with gcov and add up the lines and branches
-        run: MIN=80 MIN13=90 MINB13=65 sh test/coverage.sh
+        run: MIN=80 MIN13=90 MINB13=65 python3 -I test/coverage.py
 
   # the same unit tests with AddressSanitizer and UndefinedBehaviorSanitizer,
   # every check of UBSan on: gcc, and clang with the function-type check
