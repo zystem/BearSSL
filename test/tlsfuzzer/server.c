@@ -23,7 +23,7 @@
  */
 
 /*
- * Server for the tlsfuzzer scripts (test/tlsfuzzer/run.sh). It is
+ * Server for the tlsfuzzer scripts (test/tlsfuzzer/run.py). It is
  * samples/server_basic.c with three changes: it echoes the application data
  * until the peer closes (tlsfuzzer expects that; it answers only when what
  * it has read ends with a newline, as an HTTP server would wait for the end
