@@ -11,9 +11,20 @@
 #  <!-- usage: CMD -->  the next ```text block must equal the output of
 #                     CMD (lines starting with "ERROR:" are dropped).
 # Also: every relative link between the documents must point to a file.
-import os, re, signal, subprocess, sys, tempfile, time
+#
+#   python3 -I test/docs_check.py [-o docs_check.xml]
+#
+# The result is a JUnit XML file too: a case for each page, for the links and
+# for the options. The commands of the documents are shell lines for a person
+# (pipes, `&&`, `< /dev/null`), so they are run by bash as they are written;
+# nothing else here goes through a shell.
+import argparse, os, re, signal, subprocess, sys, tempfile, time
+
+sys.dont_write_bytecode = True
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from junit_util import write_junit  # noqa: E402
 PAGES = ["README.md", "docs/howto-enable-tls13.md", "docs/howto-mutual-tls.md",
          "docs/howto-resumption.md", "docs/reference-brssl.md"]
 ALL = PAGES + ["docs/README.md", "docs/reference-api.md", "docs/supported-versions.md",
@@ -25,10 +36,27 @@ ALL = PAGES + ["docs/README.md", "docs/reference-api.md", "docs/supported-versio
                "docs/security-policies.md", "docs/verifying-releases.md", "docs/releasing.md"]
 fails = []
 checked = 0
+label = ""
+by_label = {}
+
+
+def kill_by_name(*names):
+    """SIGTERM to every process of this user whose name (/proc/PID/comm) is
+    one of names; what is left of a page's background commands."""
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/comm" % pid) as f:
+                if f.read().strip() in names:
+                    os.kill(int(pid), signal.SIGTERM)
+        except OSError:
+            pass
 
 
 def fail(msg):
     fails.append(msg)
+    by_label.setdefault(label, []).append(msg)
     print("FAIL:", msg)
 
 
@@ -132,8 +160,7 @@ def check_page(page):
                 fail("%s: line not in the output of the background command: %r\n--- actual ---\n%s"
                      % (page, miss, "\n".join(out)))
     # leftovers of the page
-    subprocess.run("pgrep -x brssl | xargs -r kill; pgrep -x server_basic | xargs -r kill", shell=True,
-                   stderr=subprocess.DEVNULL)
+    kill_by_name("brssl", "server_basic")
 
 
 def check_links():
@@ -169,13 +196,27 @@ def check_options():
 
 
 def main():
-    subprocess.run("pgrep -x brssl | xargs -r kill", shell=True)
+    global label
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", default="docs_check.xml", help="JUnit file")
+    args = ap.parse_args()
+    kill_by_name("brssl")
+    labels = []
     for page in PAGES:
+        label = "page " + page
+        labels.append(label)
         check_page(page)
+    label = "links between the documents"
+    labels.append(label)
     check_links()
+    label = "options of brssl in the reference"
+    labels.append(label)
     check_options()
     print("%d checks, %d failures" % (checked, len(fails)))
+    cases = [(l, l not in by_label, "\n".join(by_label.get(l, []))) for l in labels]
+    write_junit(args.o, "docs_check", cases)
     return 1 if fails else 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

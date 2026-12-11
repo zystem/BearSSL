@@ -31,13 +31,13 @@ jobs:
           build/testcrypto all
           build/testx509
       - name: Documents (the commands they show and what they print)
-        run: sh test/docs_check.sh
+        run: python3 -I test/docs_check.py -o docs_check.xml
       - name: TLS 1.3 client against OpenSSL
         run: sh test/interop_openssl13.sh
       - name: Seeds of the fuzz targets can be made
-        run: sh test/fuzz/mkseeds.sh
+        run: python3 -I test/fuzz/mkseeds.py
       - name: Coding standard of the files this fork added
-        run: sh test/style_check.sh
+        run: python3 -I test/style_check.py -o style_check.xml
       - name: The copy of mlkem-native, and no ML-KEM code without the call (JUnit XML)
         run: python3 -I test/pq_check.py -o pq_check.xml
 

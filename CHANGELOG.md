@@ -18,6 +18,9 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 - `test/mlkem_acvp.c` and `test/mlkem_acvp.py` (`--fetch` gets the vectors of `usnistgov/ACVP-Server` at a fixed commit and checks their SHA-256; JUnit XML): key generation, encapsulation, decapsulation and the two key checks of ML-KEM-768. Run on 2026-12-10: 80 of 80 pass. **Not run:** ML-KEM-512 and -1024 (the library has only 768); in CI.
 - `test/spdx_check.py` (JUnit XML): the SBOM of a release against the SPDX project's `pyspdxtools`, with two controls that must be refused. Run on 2026-12-10: the SBOMs of `0.6.1-tls13.2`, `.3` and `.4` pass. **Not run:** in the release workflow.
 
+### Scripts (2026-12-11): shell to Python
+- `test/docs_check.sh`, `test/style_check.sh` and `test/fuzz/mkseeds.sh` are gone: use `python3 -I test/docs_check.py`, `python3 -I test/style_check.py` and `python3 -I test/fuzz/mkseeds.py` (the first two write JUnit XML with `-o FILE`; `docs_check.py` no longer starts a shell to stop processes; the commands of the documents are still run by bash, as they are written for people). Same results as before: 274 checks, the same style findings (three injected faults and a binary file were caught), the same 34 seeds per target (the files are equal). Run on 2026-12-11 (Linux x86-64). **Not run:** on a GitHub runner (CI steps changed here), the weekly `fuzz.yml`.
+
 ### Tests (2026-12-11): resumption with the hybrid group against OpenSSL 3.5
 - `test/interop_openssl35_mlkem.py` has 2 more cases (11 in all): an OpenSSL client resumes a session of our server, and our client resumes a session of `s_server`, both with only `X25519MLKEM768` (the group is used again in the second connection). `test/resume_client.c` takes `-mlkem` and prints the group. Run on 2026-12-11 with OpenSSL 3.5.10: all pass, 5 runs in a row. The CI job `pq-checks` runs it; not seen there with the 11 cases yet.
 
