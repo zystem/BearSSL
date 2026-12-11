@@ -35,7 +35,7 @@ jobs:
       - name: Build the library, the seeds and the fuzz targets
         run: |
           make -j"$(nproc)"
-          sh test/fuzz/mkseeds.sh
+          python3 -I test/fuzz/mkseeds.py
           CC=clang sh test/fuzz/build.sh
       - name: Run (the two targets side by side; a crash, a timeout or an out-of-memory fails the job)
         run: sh test/fuzz/run.sh "$SECONDS_PER_TARGET" 2 build-fuzz-run

@@ -106,7 +106,7 @@ The tools also print lines that name the address (`connecting to: ...`, `accepti
 
 The server prints `hello`: it received it over TLS 1.3. Without `-vmax TLS-1.3` both tools stop at TLS 1.2, as upstream does: TLS 1.3 is something a program asks for.
 
-Next: [enable TLS 1.3 in your own program](docs/howto-enable-tls13.md). The commands above are run by `sh test/docs_check.sh`.
+Next: [enable TLS 1.3 in your own program](docs/howto-enable-tls13.md). The commands above are run by `python3 -I test/docs_check.py`.
 
 ## Ways to install
 
