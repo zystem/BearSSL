@@ -36,9 +36,9 @@ jobs:
         run: |
           make -j"$(nproc)"
           python3 -I test/fuzz/mkseeds.py
-          CC=clang sh test/fuzz/build.sh
+          CC=clang python3 -I test/fuzz/build.py
       - name: Run (the two targets side by side; a crash, a timeout or an out-of-memory fails the job)
-        run: sh test/fuzz/run.sh "$SECONDS_PER_TARGET" 2 build-fuzz-run
+        run: python3 -I test/fuzz/run.py "$SECONDS_PER_TARGET" 2 build-fuzz-run
       - name: Findings
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
