@@ -136,6 +136,82 @@ def run_case(name, server_cmd, client_cmd, port, want_ok, want_group, env,
         + "\n--- server\n" + text_s[-1500:]
 
 
+def resume_openssl_client(ossl, brssl, crt, key, env, work):
+    """An OpenSSL client connects twice to our server with the hybrid group:
+    the second connection must use the ticket of the first (s_client says
+    "Reused") and the group again."""
+    port = free_port()
+    srv = subprocess.Popen(
+        [brssl, "server", "-p", str(port), "-cert", crt, "-key", key,
+         "-vmax", "tls13", "-v", "-mlkem"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, env=env, cwd=work)
+    sess = os.path.join(work, "sess.pem")
+    outs = []
+    try:
+        if not wait_port(port, srv):
+            return False, "server did not start"
+        for opt in ("-sess_out", "-sess_in"):
+            cmd = [ossl, "s_client", "-connect", "127.0.0.1:%d" % port,
+                   "-servername", "localhost", "-tls1_3", "-CAfile", crt,
+                   "-groups", HYBRID, opt, sess]
+            rc, cout, cerr = run_client(cmd, b"hi\n", env, work, 1.0)
+            outs.append((rc, (cout + cerr).decode(errors="replace")))
+    finally:
+        srv.kill()
+        sout = srv.communicate()[0].decode(errors="replace")
+    why = []
+    if outs[0][0] != 0 or "New, TLSv1.3" not in outs[0][1]:
+        why.append("the first connection is not a full TLS 1.3 handshake")
+    if outs[1][0] != 0 or "Reused, TLSv1.3" not in outs[1][1]:
+        why.append("the second connection did not reuse the session")
+    if sout.count("ECDHE curve:           " + HYBRID) != 2:
+        why.append("the server did not use %s twice" % HYBRID)
+    return not why, ("; ".join(why) or "ok") + "\n--- client 2\n" \
+        + outs[-1][1][-1200:] + "\n--- server\n" + sout[-1200:]
+
+
+def resume_bear_client(ossl, brssl, crt, key, env, work):
+    """Our client connects twice to OpenSSL's server (the hybrid group
+    only): the second connection must be resumed, with the group again."""
+    exe = os.path.join(work, "resume_client")
+    lib = os.path.join(os.path.dirname(brssl), "libbearssl.a")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run(
+        [os.environ.get("CC", "cc"), "-O1", "-I" + os.path.join(root, "src"),
+         "-I" + os.path.join(root, "inc"),
+         os.path.join(root, "test", "resume_client.c"), lib, "-o", exe],
+        capture_output=True, text=True)
+    if r.returncode != 0:
+        return False, "resume_client did not build:\n" + r.stderr[-1500:]
+    port = free_port()
+    srv = subprocess.Popen(
+        [ossl, "s_server", "-accept", str(port), "-cert", crt, "-key", key,
+         "-tls1_3", "-www", "-quiet", "-groups", HYBRID],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, env=env, cwd=work)
+    try:
+        if not wait_port(port, srv):
+            return False, "server did not start"
+        c = subprocess.run([exe, "127.0.0.1", str(port), "-mlkem"],
+                           capture_output=True, text=True, timeout=30)
+    finally:
+        srv.kill()
+        srv.communicate()
+    out = c.stdout + c.stderr
+    why = []
+    if c.returncode != 0:
+        why.append("exit %d (the second connection was not resumed)"
+                   % c.returncode)
+    for n in ("1", "2"):
+        if "connection %s: group %s" % (n, HYBRID) not in out:
+            why.append("connection %s did not use %s" % (n, HYBRID))
+    if "connection 2: TLS 1.3, suite 1301, RESUMED" not in out \
+            and "RESUMED" not in out:
+        why.append("no RESUMED line")
+    return not why, ("; ".join(why) or "ok") + "\n" + out[-1500:]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-b", default="build/brssl", help="brssl to test")
@@ -232,6 +308,13 @@ def main():
                     cli[cli.index("-connect") + 1] = "127.0.0.1:%d" % port
                 ok, text = run_case(name, srv, cli, port, want, grp, env,
                                     payload, body, work)
+                cases.append((name, ok, text))
+            for name, fn in (
+                    ("openssl client (X25519MLKEM768 only) resumes a session"
+                     " of the bear server -mlkem", resume_openssl_client),
+                    ("bear client -mlkem resumes a session of the openssl"
+                     " server (X25519MLKEM768 only)", resume_bear_client)):
+                ok, text = fn(ossl, brssl, crt, key, env, work)
                 cases.append((name, ok, text))
         finally:
             shutil.rmtree(work, ignore_errors=True)

@@ -4,12 +4,13 @@
  * interoperability checks (the server is OpenSSL, GnuTLS, Go or ours).
  *
  *   cc -O2 -Isrc -Iinc test/resume_client.c build/libbearssl.a -o resume_client
- *   resume_client HOST PORT [-CA cert.pem-DER?]
+ *   resume_client HOST PORT [-mlkem]
  *
  * The server certificate is not validated (this is only a protocol check);
  * the program prints, for each connection, the version, the suite, whether the
  * session was resumed and the size of the ticket received. Exit status 0 if
- * the second connection resumed.
+ * the second connection resumed. With -mlkem the hybrid group X25519MLKEM768
+ * is offered and the group of each connection is printed.
  */
 #include <stdio.h>
 #include <time.h>
@@ -112,6 +113,7 @@ static br_ssl_client_context cc;
 static br_x509_minimal_context xc;
 static anyx509 ax;
 static unsigned char iobuf[BR_SSL_BUFSIZE_BIDI];
+static unsigned char mlkem_work[BR_SSL_TLS13_MLKEM768_WORK_LEN];
 
 static int
 connect_to(const char *host, int port)
@@ -134,12 +136,15 @@ int
 main(int argc, char **argv)
 {
 	br_ssl_session_parameters saved;
-	int round, resumed2 = 0;
+	int round, resumed2 = 0, mlkem = 0;
 
-	if (argc < 3) {
-		fprintf(stderr, "usage: resume_client HOST PORT\n");
+	if (argc < 3 || argc > 4
+		|| (argc == 4 && strcmp(argv[3], "-mlkem") != 0))
+	{
+		fprintf(stderr, "usage: resume_client HOST PORT [-mlkem]\n");
 		return 2;
 	}
+	mlkem = argc == 4;
 	memset(&saved, 0, sizeof saved);
 	for (round = 0; round < 2; round ++) {
 		int fd = connect_to(argv[1], atoi(argv[2]));
@@ -160,6 +165,12 @@ main(int argc, char **argv)
 			br_ssl_engine_set_suites(eng, suites, 3);
 		}
 		(void)protos;
+		if (mlkem && !br_ssl_engine_set_tls13_mlkem768(eng, mlkem_work,
+			sizeof mlkem_work))
+		{
+			fprintf(stderr, "cannot turn X25519MLKEM768 on\n");
+			return 2;
+		}
 		br_ssl_engine_set_buffer(eng, iobuf, sizeof iobuf, 1);
 		if (round > 0) {
 			br_ssl_engine_set_session_parameters(eng, &saved);
@@ -180,6 +191,11 @@ main(int argc, char **argv)
 			sp.cipher_suite,
 			eng->tls13_resumed == 2 ? "RESUMED" : "full handshake", n,
 			(unsigned)sp.ticket_len, br_ssl_engine_last_error(eng));
+		if (mlkem) {
+			printf("connection %d: group %s\n", round + 1,
+				br_ssl_engine_get_ecdhe_curve(eng) == 0x11EC
+				? "X25519MLKEM768" : "other");
+		}
 		if (round == 1 && eng->tls13_resumed == 2) {
 			resumed2 = 1;
 		}
