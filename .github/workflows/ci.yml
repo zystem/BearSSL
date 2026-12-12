@@ -176,7 +176,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends gnutls-bin
       - run: make -j"$(nproc)"
       - name: Interoperability with OpenSSL, GnuTLS and Go
-        run: REQUIRE="openssl gnutls go" EXPECT=46 sh test/interop_server13.sh
+        run: REQUIRE="openssl gnutls go" EXPECT=46 python3 -I test/interop_server13.py
       - name: X25519MLKEM768 against Go, both roles (JUnit XML)
         run: python3 -I test/interop_mlkem.py -o interop_mlkem.xml
 

@@ -81,9 +81,7 @@ def main():
         ["build-cov/testcrypto", "all"],
         ["build-cov/testx509"],
         [sys.executable, "-I", "test/interop_openssl13.py", "build-cov/brssl"],
-        # still a shell script until its own change: no shell parses a line, it
-        # is started with an argument list
-        ["sh", "test/interop_server13.sh", "build-cov/brssl"],
+        [sys.executable, "-I", "test/interop_server13.py", "build-cov/brssl"],
     ]
     for s in steps:
         if run(s, env):
