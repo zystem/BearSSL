@@ -34,7 +34,7 @@
  * probes of 'finished' send 16 MB after the point where the alert goes out.
  * The server key and certificate chain are the sample ones
  * (samples/chain-*.h): tlsfuzzer does not check them. Build:
- * cc -DWITH_TLS13 -DSERVER_RSA=1 (or SERVER_EC=1)
+ * cc -DWITH_TLS13 -DSERVER_RSA=1 (or SERVER_EC=1) [-DWITH_MLKEM768=1]
  * -Iinc -Isamples test/tlsfuzzer/server.c build/libbearssl.a
  */
 
@@ -413,6 +413,19 @@ main(int argc, char *argv[])
 		 */
 #ifdef WITH_TLS13
 		sample_enable_tls13(&sc.eng);
+#endif
+#ifdef WITH_MLKEM768
+		/* the hybrid group X25519MLKEM768 (off in the build without this) */
+		{
+			static unsigned char mlwork[BR_SSL_TLS13_MLKEM768_WORK_LEN];
+
+			if (!br_ssl_engine_set_tls13_mlkem768(&sc.eng,
+				mlwork, sizeof mlwork))
+			{
+				fprintf(stderr, "X25519MLKEM768 not enabled\n");
+				exit(EXIT_FAILURE);
+			}
+		}
 #endif
 		br_ssl_engine_set_buffer(&sc.eng, iobuf, sizeof iobuf, 1);
 
