@@ -4,7 +4,7 @@ name: macOS
 # job portability of ci.yml does elsewhere. It is not a condition of a merge or of a release:
 # GitHub often has no macOS runner, and then the job is cancelled without running.
 # - pull requests and master: it runs, for information.
-# - every 6 hours: it builds the latest release, until one run passes; then the commit status
+# - every hour: it builds the latest release, until one run passes; then the commit status
 #   "macOS build" on the release's commit says so, and that release is not built again.
 #   A run that failed (not one that had no runner) opens an issue, or leaves the open one.
 on:
@@ -12,7 +12,7 @@ on:
     branches: [ "master" ]
   pull_request:
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -58,6 +58,11 @@ jobs:
     if: needs.pick.outputs.skip != 'true'
     runs-on: macos-latest
     timeout-minutes: 60
+    # a scheduled run that still waits for a runner is not joined by the next one: one
+    # release build at a time (a run of a pull request or of master has a group of its own)
+    concurrency:
+      group: macos-${{ github.event_name == 'schedule' && 'release' || github.run_id }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,9 +112,9 @@ jobs:
             if [ -n "$n" ]; then
               echo "issue #$n is open already"
             else
-              gh issue create -R "$REPO" --title "$title" --body "The build, the unit tests or the memory and speed program of $TAG failed on macOS (Apple silicon): $RUN_URL. The run is repeated every 6 hours until one passes."
+              gh issue create -R "$REPO" --title "$title" --body "The build, the unit tests or the memory and speed program of $TAG failed on macOS (Apple silicon): $RUN_URL. The run is repeated every hour until one passes."
             fi
             exit 1 ;;
           *)
-            echo "the macOS job ended as '$RESULT' (no runner, most likely): the next try is in 6 hours" ;;
+            echo "the macOS job ended as '$RESULT' (no runner, most likely): the next try is in 1 hour" ;;
           esac

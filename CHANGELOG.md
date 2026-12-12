@@ -33,6 +33,10 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 ### Tests (2026-12-12): tlsfuzzer's ML-KEM scripts
 - `test/tlsfuzzer/server.c` takes `-DWITH_MLKEM768=1` (the hybrid group on); `test/tlsfuzzer/run.py` builds a second server with it, on `PORT+1`, and runs `test-tls13-mlkem.py --kems x25519mlkem768 -n 0` and `test-no-mlkem-in-old-tls.py -d -C TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` of the pinned tlsfuzzer (`51aad6e`; they were already in it), 26 gate cases in all. They need `kyber-py==1.2.0` (installed into the venv; pinned by version, not by hash). Run on 2026-12-12 on Linux x86-64 (gcc, fresh work directory with new clones and a new venv): 26 of 26 pass, `mlkem` 777 of 777 and `no-mlkem-in-old-tls` 12 of 12; against the server without the hybrid group `mlkem` fails. Not run: the CI job `tlsfuzzer` with this change; the other two hybrid groups (the server has none).
 
+### Changed (2026-12-12): macOS run every hour
+- `macos.yml` builds the latest release every hour (cron `17 * * * *`, was every 6 hours at minute 23; a minute of its own, other than :00 and other than the 41 of nim-bearssl, so the projects do not ask for runners together) until one run passes, and only one scheduled release build runs at a time (`concurrency` group, `cancel-in-progress: false`). Decided by the owner on 2026-12-10; like nim-bearssl, with another minute.
+- Run on 2026-12-12: the workflow parses (YAML). **Not run:** `macos.yml` on GitHub with this change (the first scheduled run is after the merge).
+
 ### Docs (2026-12-12)
 - [testing.md](docs/testing.md): the result of the 24 hour fuzz run of `66483aa` (the code of `0.6.1-tls13.4`, the first long run with the hybrid group and the ticket seeds): 73 487 339 client runs and 49 163 560 server runs, no artifact, no sanitizer or leak line. Read on 2026-12-12; the exit status of `run.sh` and the coverage of `src/pq/` were not looked at.
 
