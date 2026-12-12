@@ -30,6 +30,9 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 ### CI (2026-12-11): jobs for the ML-KEM checks
 - `ci.yml`: job `pq-checks` (OpenSSL 3.5 built by `test/openssl35_build.py` from the source release with its SHA-256 checked; the interop test, the constant-time check under Valgrind and the ACVP vectors) and job `sbom` (the release's SBOM against `pyspdxtools`). Run on GitHub on 2026-12-11: both pass (9, 50 and 80 cases, and the SBOM check). **Not run:** the archive's SHA-256 against the OpenSSL release page; see [docs/testing.md](docs/testing.md).
 
+### Tests (2026-12-12): tlsfuzzer's ML-KEM scripts
+- `test/tlsfuzzer/server.c` takes `-DWITH_MLKEM768=1` (the hybrid group on); `test/tlsfuzzer/run.py` builds a second server with it, on `PORT+1`, and runs `test-tls13-mlkem.py --kems x25519mlkem768 -n 0` and `test-no-mlkem-in-old-tls.py -d -C TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` of the pinned tlsfuzzer (`51aad6e`; they were already in it), 26 gate cases in all. They need `kyber-py==1.2.0` (installed into the venv; pinned by version, not by hash). Run on 2026-12-12 on Linux x86-64 (gcc, fresh work directory with new clones and a new venv): 26 of 26 pass, `mlkem` 777 of 777 and `no-mlkem-in-old-tls` 12 of 12; against the server without the hybrid group `mlkem` fails. Not run: the CI job `tlsfuzzer` with this change; the other two hybrid groups (the server has none).
+
 ### Docs (2026-12-12)
 - [testing.md](docs/testing.md): the result of the 24 hour fuzz run of `66483aa` (the code of `0.6.1-tls13.4`, the first long run with the hybrid group and the ticket seeds): 73 487 339 client runs and 49 163 560 server runs, no artifact, no sanitizer or leak line. Read on 2026-12-12; the exit status of `run.sh` and the coverage of `src/pq/` were not looked at.
 

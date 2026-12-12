@@ -12,7 +12,10 @@ probes listed as expected failures: they test X448, which is not
 implemented). The second form only prints the table; most of what fails
 there is a feature that is not implemented, or a connection that is closed
 without the alert that tlsfuzzer expects (docs/conformance.md).
-PORT (default 14433) is below 32768, outside the ephemeral range.
+The hybrid group X25519MLKEM768 is tested with a second server (built with
+-DWITH_MLKEM768=1) on PORT+1: the scripts of PQ_GATE, which need the python
+package kyber-py. PORT (default 14433) and PORT+1 are below 32768, outside the
+ephemeral range.
 """
 
 import argparse
@@ -40,6 +43,15 @@ GATE = ("conversation count-tickets finished hrr invalid-ciphers "
         "legacy-version keyshare-omitted ccs zero-content-type "
         "signature-algorithms multiple-ccs-messages zero-length-data").split()
 
+# scripts against the server with X25519MLKEM768: case name, script, arguments
+# (X25519MLKEM768 is the only hybrid group of the server; -n 0 runs every probe)
+PQ_GATE = [
+    ("mlkem", "test-tls13-mlkem.py", ["--kems", "x25519mlkem768", "-n", "0"]),
+    ("no-mlkem-in-old-tls", "test-no-mlkem-in-old-tls.py",
+     ["-d", "-C", "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"]),
+]
+PIP_PACKAGES = ["ecdsa==0.19.2", "kyber-py==1.2.0"]
+
 # extra arguments of the scripts that need them
 EXTRA = {
     "ecdhe-curves": ["-x", "sanity - x448", "-x", "x448 - key share from other curve",
@@ -59,7 +71,7 @@ EXTRA = {
 
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, **kw).returncode
+    return subprocess.run(cmd, **kw).returncode  # the exit code
 
 
 def fetch(url, commit, dest):
@@ -69,15 +81,16 @@ def fetch(url, commit, dest):
             run(["git", "-C", dest, "checkout", "-q", commit]) == 0)
 
 
-def run_script(w, port, n):
+def run_script(w, port, n, script=None, extra=None):
     """Returns (rc, summary line, output)."""
     out = os.path.join(w, n + ".out")
     env = dict(os.environ, PYTHONPATH=".:../tlslite-ng")
     with open(out, "wb") as fo:
         try:
             rc = subprocess.run(
-                ["../venv/bin/python", "scripts/test-tls13-%s.py" % n,
-                 "-h", "localhost", "-p", str(port)] + EXTRA.get(n, []),
+                ["../venv/bin/python", "scripts/" + (script or "test-tls13-%s.py" % n),
+                 "-h", "localhost", "-p", str(port)]
+                + (EXTRA.get(n, []) if extra is None else extra),
                 cwd=os.path.join(w, "tlsfuzzer"), env=env, stdout=fo,
                 stderr=subprocess.STDOUT, timeout=900).returncode
         except subprocess.TimeoutExpired:
@@ -104,21 +117,22 @@ def main():
     ap.add_argument("-o", dest="xml")
     a = ap.parse_args()
     port = int(os.environ.get("PORT", "14433"))
-    if port >= 32768:
-        sys.exit("PORT must be below 32768")
+    if port + 1 >= 32768:
+        sys.exit("PORT and PORT+1 must be below 32768")
     if not os.path.isfile(os.path.join(ROOT, "build", "libbearssl.a")):
         print("build the library first (make)")
         return 2
-    probe = socket.socket()
-    # like a listener: a connection of an earlier run in TIME_WAIT is no reason to stop
-    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        probe.bind(("127.0.0.1", port))
-    except OSError:
-        print("port %d is in use" % port)
-        return 2
-    finally:
-        probe.close()
+    for p in (port, port + 1):
+        probe = socket.socket()
+        # like a listener: a connection of an earlier run in TIME_WAIT is no reason to stop
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("127.0.0.1", p))
+        except OSError:
+            print("port %d is in use" % p)
+            return 2
+        finally:
+            probe.close()
     w = os.path.abspath(a.workdir) if a.workdir else tempfile.mkdtemp()
     os.makedirs(w, exist_ok=True)
     if not (fetch("https://github.com/tlsfuzzer/tlsfuzzer.git", TLSFUZZER,
@@ -126,10 +140,13 @@ def main():
             fetch("https://github.com/tlsfuzzer/tlslite-ng.git", TLSLITE,
                   os.path.join(w, "tlslite-ng"))):
         return 2
-    if not os.path.isdir(os.path.join(w, "venv")):
-        if (run([sys.executable, "-m", "venv", os.path.join(w, "venv")]) or
-                run([os.path.join(w, "venv", "bin", "pip"), "-q", "install",
-                     "ecdsa==0.19.2"])):
+    venv = os.path.join(w, "venv")
+    if not os.path.isdir(venv) and run([sys.executable, "-m", "venv", venv]):
+        return 2
+    # a work directory made by an older version of this script lacks kyber-py
+    if run([os.path.join(venv, "bin", "python"), "-c", "import ecdsa, kyber_py"],
+           stderr=subprocess.DEVNULL):
+        if run([os.path.join(venv, "bin", "pip"), "-q", "install"] + PIP_PACKAGES):
             return 2
     cc = os.environ.get("CC") or "cc"
     if run([cc, "-DWITH_TLS13", "-DSERVER_RSA=1", "-I" + os.path.join(ROOT, "inc"),
@@ -137,9 +154,16 @@ def main():
             os.path.join(HERE, "server.c"),
             os.path.join(ROOT, "build", "libbearssl.a")]):
         return 2
-    with open(os.path.join(w, "server.log"), "wb") as log:
-        srv = subprocess.Popen([os.path.join(w, "server"), str(port)],
-                               stdout=log, stderr=subprocess.STDOUT)
+    if run([cc, "-DWITH_TLS13", "-DWITH_MLKEM768=1", "-DSERVER_RSA=1",
+            "-I" + os.path.join(ROOT, "inc"), "-I" + os.path.join(ROOT, "samples"),
+            "-o", os.path.join(w, "server_pq"), os.path.join(HERE, "server.c"),
+            os.path.join(ROOT, "build", "libbearssl.a")]):
+        return 2
+    srvs = []
+    for prog, pt in (("server", port), ("server_pq", port + 1)):
+        with open(os.path.join(w, prog + ".log"), "wb") as log:
+            srvs.append(subprocess.Popen([os.path.join(w, prog), str(pt)],
+                                         stdout=log, stderr=subprocess.STDOUT))
     try:
         time.sleep(1)
         if os.environ.get("ALL"):
@@ -151,9 +175,13 @@ def main():
         for n in GATE:
             rc, _, text = run_script(w, port, n)
             cases.append((n, rc == 0, text))
+        for n, script, extra in PQ_GATE:
+            rc, _, text = run_script(w, port + 1, n, script, extra)
+            cases.append((n, rc == 0, text))
     finally:
-        srv.terminate()
-        srv.wait()
+        for srv in srvs:
+            srv.terminate()
+            srv.wait()
     if a.xml:
         write_junit(a.xml, "tlsfuzzer", cases)
     if all(c[1] for c in cases):
