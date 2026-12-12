@@ -168,6 +168,15 @@ The summary of `run.sh` (`run.out`) says for each target: 0 artifacts and 8 of 8
 
 `run.out` says for each target: 0 artifacts and 8 of 8 jobs finished. All 16 workers ran their full time (86 401 s); the 16 logs hold no line of a sanitizer error or of LeakSanitizer (searched for `ERROR`, `runtime error` and `LeakSanitizer`), and `artifacts-client` and `artifacts-server` are empty. The sums are made of the "Done ... runs" line of each worker. Not recorded: the exit status of `run.sh` itself.
 
+**The 24 hour run of commit `66483aa`** (read on 2026-12-12 at 02:03 +02:00), `master` after pull request 41, the code of release `v0.6.1-tls13.4` (the same `src/` and `inc/`; the group X25519MLKEM768 and the fix for several messages in a record are in it): 192.168.100.4, `test/fuzz/run.sh` of that commit (leak detection on), both targets at the same time, 8 workers each, `nice 19`, 86 400 s each, binaries built with clang 18 on the workstation and copied, from 2026-12-11 01:50:58 to 12-12 about 01:51 (+02:00). It began with 34 seeds per target (made by `seedgen`, with the hybrid group, tickets in one record and tickets split across two records) and the corpus of the run of `9e06e87`. It is the first long run of the code of `0.6.1-tls13.3` and `0.6.1-tls13.4`.
+
+| Target | Runs, all workers | Per worker | Corpus at the end | Coverage (`cov` / `ft`, last line of worker 0) | Artifacts |
+|---|---|---|---|---|---|
+| client | 73 487 339 | 8 055 648 to 10 138 670 | 29 766 | 1772 / 5333 | **none** |
+| server | 49 163 560 | 5 072 112 to 7 501 941 | 35 267 | 1814 / 5388 | **none** |
+
+`run.out` says for each target: 0 artifacts and 8 of 8 jobs finished. All 16 workers ran their full time (86 401 s); no log of the 16 holds a line with `ERROR`, `runtime error` or `LeakSanitizer`, and `artifacts-client` and `artifacts-server` are empty. The sums are made of the "Done ... runs" line of each worker. The server made fewer runs than the run of `9e06e87` (80 million before); the cause was not looked for (the machine runs other virtual machines, and the hybrid group makes a handshake slower). Not recorded: the exit status of `run.sh` itself, and which lines of `src/pq/` the corpus reached.
+
 ## Size and speed (2026-11-20, one machine)
 
 | | upstream `7bea48e` | this fork |
