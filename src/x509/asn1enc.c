@@ -88,6 +88,9 @@ br_asn1_encode_uint(void *dest, br_asn1_uint pp)
 	lenlen = br_asn1_encode_length(buf, pp.asn1len);
 	buf += lenlen;
 	*buf = 0x00;
-	memcpy(buf + pp.asn1len - pp.len, pp.data, pp.len);
+	if (pp.len > 0) {
+		/* the value 0 has no data (NULL): nothing to copy */
+		memcpy(buf + pp.asn1len - pp.len, pp.data, pp.len);
+	}
 	return 1 + lenlen + pp.asn1len;
 }

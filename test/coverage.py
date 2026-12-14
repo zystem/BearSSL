@@ -4,7 +4,8 @@ scripts (the peers that are installed: openssl, and gnutls and go if there).
 
     python3 -I test/coverage.py [-o FILE.xml]
 
-  MIN=80      lowest accepted percentage of the lines of the whole of src/
+  MIN=90      lowest accepted percentage of the lines of the whole of src/
+  MINB=80     lowest accepted percentage of the branches of the whole of src/
   MIN13=90    lowest accepted percentage of the lines of the TLS 1.3 C files
   MINB13=65   lowest accepted percentage of the branches of the TLS 1.3 C files
 (environment variables). The TLS 1.3 C code is src/ssl/ssl_tls13_*.c and
@@ -34,7 +35,7 @@ T13 = re.compile(r"ssl_tls13_|ssl_rec13_")
 
 def parse(text):
     """The totals from the output of gcov -b -n: the same sums as before."""
-    tot = ex = l13 = e13 = bt = be = 0.0
+    tot = ex = l13 = e13 = bt = be = bta = bea = 0.0
     c13, n13, b13 = {}, {}, {}
     f = ""
     for line in text.splitlines():
@@ -53,11 +54,14 @@ def parse(text):
         elif line.startswith("Taken at least once"):
             m = re.match(r"Taken at least once:([0-9.]+)% of (\d+)", line)
             p, n = float(m.group(1)), int(m.group(2))
+            if f.startswith("src/"):
+                bta += n
+                bea += n * p / 100
             if T13.search(f):
                 bt += n
                 be += n * p / 100
                 b13[f] = p
-    return tot, ex, l13, e13, bt, be, c13, n13, b13
+    return tot, ex, l13, e13, bt, be, c13, n13, b13, bta, bea
 
 
 def run(cmd, env, cwd=ROOT, quiet=True):
@@ -70,7 +74,8 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-o", dest="xml")
     a = ap.parse_args()
-    mn = float(os.environ.get("MIN", "80"))
+    mn = float(os.environ.get("MIN", "90"))
+    mnb = float(os.environ.get("MINB", "80"))
     mn13 = float(os.environ.get("MIN13", "90"))
     mnb13 = float(os.environ.get("MINB13", "65"))
     env = dict(os.environ, LC_ALL="C")
@@ -91,18 +96,22 @@ def main():
     r = subprocess.run(["gcov", "-b", "-n"] + [os.path.basename(o) for o in objs],
                        cwd=os.path.join(ROOT, "build-cov", "obj"), env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    tot, ex, l13, e13, bt, be, c13, n13, b13 = parse(r.stdout.decode("latin-1"))
+    (tot, ex, l13, e13, bt, be, c13, n13, b13, bta,
+     bea) = parse(r.stdout.decode("latin-1"))
     if not tot or not l13 or not bt:
         print("FAIL  gcov gave no numbers")
         return 2
     pc, p13, pb = 100 * ex / tot, 100 * e13 / l13, 100 * be / bt
+    pba = 100 * bea / bta if bta else 0.0
     print("src/: %d lines, %.0f run, %.1f%%" % (tot, ex, pc))
+    print("src/: %.1f%% of %d branches taken at least once" % (pba, bta))
     for f in sorted(c13):
         print("  %-28s lines %5.1f%% of %d, branches %5.1f%%"
               % (f, c13[f], n13[f], b13.get(f, 0.0)))
     print("TLS 1.3 C files: %d lines, %.1f%%" % (l13, p13))
     print("TLS 1.3 C files: %.1f%% of %d branches taken at least once" % (pb, bt))
-    checks = [("lines of src/", pc, mn), ("lines of the TLS 1.3 code", p13, mn13),
+    checks = [("lines of src/", pc, mn), ("branches of src/", pba, mnb),
+              ("lines of the TLS 1.3 code", p13, mn13),
               ("branches of the TLS 1.3 C files", pb, mnb13)]
     cases = []
     for name, v, floor in checks:
