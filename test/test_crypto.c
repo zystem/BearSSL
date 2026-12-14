@@ -13856,6 +13856,472 @@ test_ED25519(void)
 	fflush(stdout);
 }
 
+/*
+ * Ed25519 keys in X.509: the decoders (a private key in PKCS#8, RFC 8410,
+ * and a public key in a certificate) and the minimal X.509 engine (a leaf
+ * with an Ed25519 key under an ECDSA CA; direct trust of an Ed25519 key; a
+ * signature by an Ed25519 issuer is refused as not supported). The
+ * certificates are valid from 2026-12-14 for 20000 days.
+ */
+static const char ED_KEY_PKCS8[] =
+	"302e020100300506032b657004220420d0c8a0472c4397a1ebdf31f53f5398d9"
+	"92c7319daf58ddd08d4848c3725db319";
+static const char ED_PUB[] =
+	"20b2874ca9a77d48b0be67535f2f147b5e32c6fc0a32340d94589a88b8b99b3b";
+static const char ED_LEAF_BY_EC_CA[] =
+	"3081f93081a002143c889dd5a509151e8e83ca7f14718c8bc81fa2c4300a0608"
+	"2a8648ce3d04030230153113301106035504030c0a5465737420454320434130"
+	"20170d3236313231343033343531335a180f3230383130393136303334353133"
+	"5a30173115301306035504030c0c656432353531392e74657374302a30050603"
+	"2b657003210020b2874ca9a77d48b0be67535f2f147b5e32c6fc0a32340d9458"
+	"9a88b8b99b3b300a06082a8648ce3d040302034800304502203d6757c830ab4f"
+	"6028b4162b75a9ef7814dda01e6e09b1fdda6892948d5793ae02210089f8a5c5"
+	"3e4ea3b91743bb8d774007656437c72e56989a864160bf075a994797";
+static const char EC_CA[] =
+	"3082018130820127a00302010202142591fe53de6be3a5a47f117ccc97fdb6aa"
+	"2b5b68300a06082a8648ce3d04030230153113301106035504030c0a54657374"
+	"2045432043413020170d3236313231343033343531335a180f32303831303931"
+	"363033343531335a30153113301106035504030c0a5465737420454320434130"
+	"59301306072a8648ce3d020106082a8648ce3d030107034200048e38a47d1c6b"
+	"f49fcb783cf16b5dceeb24f9bd382128531bb7313f6e81a9104a778a601c688d"
+	"452a1462244de8d4fd7592682e3d79b6f2f6fd6942bcfc4dc4cda3533051301d"
+	"0603551d0e04160414de837375680c6ae7466c25779158da2c82718958301f06"
+	"03551d23041830168014de837375680c6ae7466c25779158da2c82718958300f"
+	"0603551d130101ff040530030101ff300a06082a8648ce3d0403020348003045"
+	"02210087ac7a1c9af1aea3517100db9788cc56e4436823ecf71c90059a7d72c0"
+	"7c47990220254e6ebfe7ccd07a0e842057b65c325f07557e7f47a582f31afb01"
+	"17d836eed3";
+static const char ED_SELF_SIGNED[] =
+	"308201443081f7a00302010202142148a7a3798b4c05f691556290fbbc4cc0b1"
+	"c6a3300506032b657030173115301306035504030c0c656432353531392e7465"
+	"73743020170d3236313231343033343531335a180f3230383130393136303334"
+	"3531335a30173115301306035504030c0c656432353531392e74657374302a30"
+	"0506032b657003210020b2874ca9a77d48b0be67535f2f147b5e32c6fc0a3234"
+	"0d94589a88b8b99b3ba3533051301d0603551d0e04160414f542b742e114f6a8"
+	"1f8d2ce5dae870a08f194e0a301f0603551d23041830168014f542b742e114f6"
+	"a81f8d2ce5dae870a08f194e0a300f0603551d130101ff040530030101ff3005"
+	"06032b6570034100512ffc9c1c3b39ff895bdebda2b4c5551eaf08cc9f53fb9e"
+	"de552ea2a53870498c37ada653973e415a2a2cc8fa72f6c7c5bfea5638eb7bfc"
+	"4155b42097628007";
+static const char ED_CA[] =
+	"308201403081f3a0030201020214044a123b4b1fac0398d905f559ddc397e6bf"
+	"27e3300506032b657030153113301106035504030c0a54657374204564204341"
+	"3020170d3236313231343033343531335a180f32303831303931363033343531"
+	"335a30153113301106035504030c0a54657374204564204341302a300506032b"
+	"657003210020b2874ca9a77d48b0be67535f2f147b5e32c6fc0a32340d94589a"
+	"88b8b99b3ba3533051301d0603551d0e04160414f542b742e114f6a81f8d2ce5"
+	"dae870a08f194e0a301f0603551d23041830168014f542b742e114f6a81f8d2c"
+	"e5dae870a08f194e0a300f0603551d130101ff040530030101ff300506032b65"
+	"70034100ef83697263b052f2180a7442e4e873c4ea5bb961236bb4159a617ef3"
+	"897383bdc888c740b9d1dd49d76d74dbf8a351efc9e8a8ec940c84e1f2b49735"
+	"64130f06";
+static const char EC_LEAF_BY_ED_CA[] =
+	"308201123081c5021471749552aef0e9551589e8fb3a27e6306b5c7325300506"
+	"032b657030153113301106035504030c0a546573742045642043413020170d32"
+	"36313231343033343531335a180f32303831303931363033343531335a301231"
+	"10300e06035504030c0765632e746573743059301306072a8648ce3d02010608"
+	"2a8648ce3d030107034200046cf27a609f64715ee19af7ffa708349f57fab3b8"
+	"ba514d526055a311617d8e887d2b70cc4a4e1fea78a41278b48b795c30736e78"
+	"1df5a9e1984436cad0813aab300506032b6570034100424a6327e52f713fb7b4"
+	"3d4c60b9e2fc8094825821e9183ba1c4abe4f96fcd4e0626ffea0871eb8bd07a"
+	"d8c6b57baa27e0dcfd6c52873d623d942c2d8b26f702";
+
+/* an EC key as `brssl skey -gen` and `openssl` write it (PKCS#8, with the curve):
+   it failed when the decoder read a flag it had not set */
+static const char EC_KEY_PKCS8_NAMED[] =
+	"308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b02"
+	"0101042021c75a068ac832c2c244a377e8a9f6405007a780e52da40ff3b95a73"
+	"07e0583da144034200041a0f075347f345f6367ee6ff2bc8c039eff46adcdc3f"
+	"1d9733131bb3bcd7a09534557d9406745d1fa21065a30b665e6157a5b0cd79b1"
+	"c256ff28c494271de4fe";
+/* PKCS#8 keys of the other types: they must still be decoded as before */
+static const char EC_KEY_PKCS8[] =
+	"30770201010420ca2f26bc05223fb6da55f3ecd7d3c04e2d247d64ba8a1f7e6c"
+	"f250b025234495a00a06082a8648ce3d030107a144034200046cf27a609f6471"
+	"5ee19af7ffa708349f57fab3b8ba514d526055a311617d8e887d2b70cc4a4e1f"
+	"ea78a41278b48b795c30736e781df5a9e1984436cad0813aab";
+static const char RSA_KEY_PKCS8[] =
+	"3082025c02010002818100edb31b9a60cb1784111b8e1e98bfe36cb15cd26a97"
+	"bfaad6e20edd382e5882a49ca9a3c3fd5956db00d04c42e5b1e0ecf6d5805306"
+	"1df14046df6cb47e2846b1b4183ebf6205e4392193495de3938e1acc96128dc6"
+	"8a03acfaeed855209c9f5c2e53e2f0ac4da09b3935c1b34b6538b05b7268af91"
+	"070bb6c87543f69e2caf4b020301000102818100ae42b6a3d0fe53392109a081"
+	"51deabae4dc10d09d44251cec35fbe52a7b77fdf8a72db7a9dcbd75f2b138a35"
+	"290be5281435a5a43841cf521e23422078b4b24dbf2a2cfc07a616487910f8d5"
+	"3f04d83a988b89b42b6de37082a7c1d87b9477c4bbacc86b2e80ef0e668eec57"
+	"837e375da17ea4128d25b7dbbfa48127fffffc61024100fe721bd348d9272906"
+	"076083f79e6e872567ba6d5e0dd70b45de96e58a080a63dd504a0d32123f688a"
+	"9ed81189ad0438a2dbad61a4b0b6dc6eab07cb5d518169024100ef26cff333eb"
+	"fd829aa0b0b0c9e0b032d050718df096c764aaa69562db57681c4e67e275ffb1"
+	"59564989b71347e2c068b651492d95c3445c0d9850e1e618609302403f6d9094"
+	"25d7c4144ce56fe0d5cc4fbf2ecae1c53ba9f58e60d771043d596dc5a138cf8c"
+	"e48b79f504813e5978d98170e0e02423701b812a08086884007a3de9024050e5"
+	"a72854a2fa91686efcf6008421f63e6347d644d12c47d03623885a3c19faa147"
+	"20e2db888978d7cd5f0185aa9d7d8e56b6d355bac4f002a5488ef1bfc3430240"
+	"535a971c381559a488bfa433376295bb72d2f6daa6c23bc7df08ed07da183546"
+	"3ccd80baf35698ed8539053ff309cb61ee2890737f044fe1a6f07e1b50df320f";
+
+/* a leaf whose Ed25519 key starts with the bytes of an EC key structure:
+   the curve 23 (P-256), a pointer 0x10 and the
+   length 65 of a point */
+static const char ED_LEAF_EVIL_KEY[] =
+	"3081f93081a002143c889dd5a509151e8e83ca7f14718c8bc81fa2c6300a0608"
+	"2a8648ce3d04030230153113301106035504030c0a5465737420454320434130"
+	"20170d3236313231343033343933375a180f3230383130393136303334393337"
+	"5a30173115301306035504030c0c656432353531392e74657374302a30050603"
+	"2b65700321001700000000000000100000000000000041000000000000000001"
+	"020304050607300a06082a8648ce3d0403020348003045022100a01a05574673"
+	"9046366c0d4fcef6b64049dc341323e77e24dd51bd312118a0f2022018dab8c3"
+	"c1d0fd636ef65816de06633bc560c51fbdef0f72963fc8a6f30281c7";
+
+typedef struct {
+	br_x509_decoder_context dc;
+	unsigned char dn[256];
+	size_t dn_len;
+} ed_anchor_src;
+
+static void
+ed_dn_append(void *ctx, const void *buf, size_t len)
+{
+	ed_anchor_src *p = ctx;
+
+	if (p->dn_len + len > sizeof p->dn) {
+		fprintf(stderr, "Ed25519 X.509: the DN is too long\n");
+		exit(EXIT_FAILURE);
+	}
+	memcpy(p->dn + p->dn_len, buf, len);
+	p->dn_len += len;
+}
+
+/* a trust anchor from a certificate (DER) */
+static void
+ed_anchor(br_x509_trust_anchor *ta, ed_anchor_src *src,
+	const unsigned char *der, size_t len, unsigned flags)
+{
+	src->dn_len = 0;
+	br_x509_decoder_init(&src->dc, ed_dn_append, src);
+	br_x509_decoder_push(&src->dc, der, len);
+	if (br_x509_decoder_last_error(&src->dc) != 0) {
+		fprintf(stderr, "Ed25519 X.509: the anchor does not decode\n");
+		exit(EXIT_FAILURE);
+	}
+	ta->dn.data = src->dn;
+	ta->dn.len = src->dn_len;
+	ta->flags = flags;
+	ta->pkey = *br_x509_decoder_get_pkey(&src->dc);
+}
+
+/* validates a chain (DER certificates, leaf first); returns the error */
+static int
+ed_validate(const br_x509_trust_anchor *ta, size_t ta_num,
+	const unsigned char *const *chain, const size_t *lens, size_t num,
+	br_x509_pkey *pk)
+{
+	static br_x509_minimal_context xc;
+	const br_x509_pkey *got;
+	unsigned usages;
+	size_t u;
+	unsigned err;
+
+	br_x509_minimal_init_full(&xc, ta, ta_num);
+	br_x509_minimal_set_time(&xc, 741443, 0);   /* 2030-01-01 */
+	xc.vtable->start_chain(&xc.vtable, NULL);
+	for (u = 0; u < num; u ++) {
+		xc.vtable->start_cert(&xc.vtable, (uint32_t)lens[u]);
+		xc.vtable->append(&xc.vtable, chain[u], lens[u]);
+		xc.vtable->end_cert(&xc.vtable);
+	}
+	err = xc.vtable->end_chain(&xc.vtable);
+	if (err == 0 && pk != NULL) {
+		got = xc.vtable->get_pkey(&xc.vtable, &usages);
+		if (got == NULL) {
+			fprintf(stderr, "Ed25519 X.509: no key\n");
+			exit(EXIT_FAILURE);
+		}
+		*pk = *got;
+	}
+	return (int)err;
+}
+
+static void
+test_ED25519_X509(void)
+{
+	static unsigned char key[64], pub[32], leaf[512], ca[512], self[512],
+		edca[512], ecleaf[512], bad[512];
+	static br_skey_decoder_context sk;
+	static br_x509_decoder_context dc;
+	static ed_anchor_src src1, src2;
+	br_x509_trust_anchor ta[1];
+	br_x509_pkey pk;
+	size_t keylen, leaflen, calen, selflen, edcalen, ecleaflen;
+	const unsigned char *chain[2];
+	size_t lens[2];
+	int err;
+
+	printf("Ed25519 keys in X.509: ");
+	fflush(stdout);
+	keylen = hextobin(key, ED_KEY_PKCS8);
+	hextobin(pub, ED_PUB);
+	leaflen = hextobin(leaf, ED_LEAF_BY_EC_CA);
+	calen = hextobin(ca, EC_CA);
+	selflen = hextobin(self, ED_SELF_SIGNED);
+	edcalen = hextobin(edca, ED_CA);
+	ecleaflen = hextobin(ecleaf, EC_LEAF_BY_ED_CA);
+
+	/* the private key (PKCS#8): its public key is the one of the certificate */
+	br_skey_decoder_init(&sk);
+	br_skey_decoder_push(&sk, key, keylen);
+	if (br_skey_decoder_last_error(&sk) != 0
+		|| br_skey_decoder_key_type(&sk) != BR_KEYTYPE_ED25519
+		|| br_skey_decoder_get_ed25519(&sk) == NULL
+		|| br_skey_decoder_get_rsa(&sk) != NULL
+		|| br_skey_decoder_get_ec(&sk) != NULL)
+	{
+		fprintf(stderr, "Ed25519 X.509: the private key is not decoded\n");
+		exit(EXIT_FAILURE);
+	}
+	{
+		unsigned char p2[32];
+
+		br_ed25519_i31_pubkey(p2, br_skey_decoder_get_ed25519(&sk)->seed);
+		check_equals("Ed25519 key pair", p2, pub, 32);
+	}
+
+	/* PKCS#8 keys of the other types are still decoded as before (the
+	   decoder has a flag for Ed25519 that must be clear for them) */
+	{
+		static unsigned char other[1024];
+		size_t olen;
+
+		olen = hextobin(other, EC_KEY_PKCS8);
+		br_skey_decoder_init(&sk);
+		br_skey_decoder_push(&sk, other, olen);
+		if (br_skey_decoder_last_error(&sk) != 0
+			|| br_skey_decoder_key_type(&sk) != BR_KEYTYPE_EC
+			|| br_skey_decoder_get_ec(&sk) == NULL
+			|| br_skey_decoder_get_ed25519(&sk) != NULL)
+		{
+			fprintf(stderr, "Ed25519 X.509: a PKCS#8 EC key\n");
+			exit(EXIT_FAILURE);
+		}
+		olen = hextobin(other, EC_KEY_PKCS8_NAMED);
+		br_skey_decoder_init(&sk);
+		br_skey_decoder_push(&sk, other, olen);
+		if (br_skey_decoder_last_error(&sk) != 0
+			|| br_skey_decoder_key_type(&sk) != BR_KEYTYPE_EC
+			|| br_skey_decoder_get_ec(&sk) == NULL)
+		{
+			fprintf(stderr, "Ed25519 X.509: a PKCS#8 EC key with a curve\n");
+			exit(EXIT_FAILURE);
+		}
+		olen = hextobin(other, RSA_KEY_PKCS8);
+		br_skey_decoder_init(&sk);
+		br_skey_decoder_push(&sk, other, olen);
+		if (br_skey_decoder_last_error(&sk) != 0
+			|| br_skey_decoder_key_type(&sk) != BR_KEYTYPE_RSA
+			|| br_skey_decoder_get_rsa(&sk) == NULL
+			|| br_skey_decoder_get_ed25519(&sk) != NULL)
+		{
+			fprintf(stderr, "Ed25519 X.509: a PKCS#8 RSA key\n");
+			exit(EXIT_FAILURE);
+		}
+	}
+
+	/* PKCS#8 objects: only the exact form of RFC 8410 is accepted */
+	{
+		unsigned char b[80];
+		size_t v, n;
+
+		for (v = 0; v < 5; v ++) {
+			static const unsigned char head[] = {
+				0x30, 0x2E, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03,
+				0x2B, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20
+			};
+
+			memcpy(b, head, sizeof head);
+			memset(b + sizeof head, 0x11, 32);
+			n = sizeof head + 32;
+			switch (v) {
+			case 0:
+				/* a 31-byte seed */
+				b[1] = 0x2D; b[13] = 0x21; b[15] = 0x1F;
+				n --;
+				break;
+			case 1:
+				/* NULL parameters in the AlgorithmIdentifier */
+				memmove(b + 14, b + 12, n - 12);
+				b[1] = 0x30; b[6] = 0x07; b[12] = 0x05; b[13] = 0x00;
+				n += 2;
+				break;
+			case 2:
+				/* no inner OCTET STRING */
+				memmove(b + 14, b + 16, n - 16);
+				b[1] = 0x2C; b[13] = 0x20;
+				n -= 2;
+				break;
+			case 3:
+				/* a byte after the end of the object */
+				b[n ++] = 0x00;
+				break;
+			default:
+				break;
+			}
+			br_skey_decoder_init(&sk);
+			br_skey_decoder_push(&sk, b, n);
+			if ((br_skey_decoder_last_error(&sk) == 0) != (v == 4)) {
+				fprintf(stderr, "Ed25519 X.509: private key case %u\n",
+					(unsigned)v);
+				exit(EXIT_FAILURE);
+			}
+		}
+	}
+
+	/* the public key in a certificate */
+	br_x509_decoder_init(&dc, NULL, NULL);
+	br_x509_decoder_push(&dc, leaf, leaflen);
+	if (br_x509_decoder_last_error(&dc) != 0
+		|| br_x509_decoder_get_pkey(&dc)->key_type != BR_KEYTYPE_ED25519)
+	{
+		fprintf(stderr, "Ed25519 X.509: the certificate is not decoded\n");
+		exit(EXIT_FAILURE);
+	}
+	check_equals("Ed25519 certificate key",
+		br_x509_decoder_get_pkey(&dc)->key.ed25519.key, pub, 32);
+
+	/* a leaf with an Ed25519 key, signed by an ECDSA CA: valid */
+	ed_anchor(&ta[0], &src1, ca, calen, BR_X509_TA_CA);
+	chain[0] = leaf;
+	lens[0] = leaflen;
+	err = ed_validate(ta, 1, chain, lens, 1, &pk);
+	if (err != 0 || pk.key_type != BR_KEYTYPE_ED25519
+		|| memcmp(pk.key.ed25519.key, pub, 32) != 0)
+	{
+		fprintf(stderr, "Ed25519 X.509: the leaf is refused (%d)\n", err);
+		exit(EXIT_FAILURE);
+	}
+	/* a bit of the signature changed: refused */
+	memcpy(bad, leaf, leaflen);
+	bad[leaflen - 5] ^= 0x01;
+	chain[0] = bad;
+	err = ed_validate(ta, 1, chain, lens, 1, NULL);
+	if (err == 0) {
+		fprintf(stderr, "Ed25519 X.509: a bad signature is accepted\n");
+		exit(EXIT_FAILURE);
+	}
+
+	/* an Ed25519 certificate that is its own anchor (direct trust) */
+	ed_anchor(&ta[0], &src2, self, selflen, 0);
+	chain[0] = self;
+	lens[0] = selflen;
+	err = ed_validate(ta, 1, chain, lens, 1, &pk);
+	if (err != 0 || pk.key_type != BR_KEYTYPE_ED25519) {
+		fprintf(stderr, "Ed25519 X.509: direct trust failed (%d)\n", err);
+		exit(EXIT_FAILURE);
+	}
+	/* the same name with another key: not trusted */
+	ta[0].pkey.key.ed25519.key[0] ^= 1;
+	err = ed_validate(ta, 1, chain, lens, 1, NULL);
+	if (err == 0) {
+		fprintf(stderr, "Ed25519 X.509: another key is trusted\n");
+		exit(EXIT_FAILURE);
+	}
+
+	/* an Ed25519 issuer cannot verify a signature (yet): refused as not
+	   supported, with the anchor or in the chain */
+	ed_anchor(&ta[0], &src2, edca, edcalen, BR_X509_TA_CA);
+	chain[0] = ecleaf;
+	lens[0] = ecleaflen;
+	err = ed_validate(ta, 1, chain, lens, 1, NULL);
+	if (err != BR_ERR_X509_UNSUPPORTED) {
+		fprintf(stderr, "Ed25519 X.509: Ed25519 anchor: error %d\n", err);
+		exit(EXIT_FAILURE);
+	}
+	chain[1] = edca;
+	lens[1] = edcalen;
+	err = ed_validate(ta, 1, chain, lens, 2, NULL);
+	if (err != BR_ERR_X509_UNSUPPORTED) {
+		fprintf(stderr, "Ed25519 X.509: Ed25519 CA in chain: error %d\n",
+			err);
+		exit(EXIT_FAILURE);
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * A client whose certificate has an Ed25519 key (signed by a CA that the
+ * server trusts), against a server that asks for client certificates:
+ * the handshake must fail with an error, in TLS 1.2 and in TLS 1.3, and not
+ * use the key as if it were an EC key. The client signs with an ECDSA key
+ * that is not the key of the certificate: the point is the server's check.
+ */
+static void
+test_ED25519_CLIENT_CERT(void)
+{
+	static unsigned char leaf[512], ca[512];
+	static br_x509_minimal_context xm;
+	static ed_anchor_src src;
+	static br_x509_certificate chain[1];
+	static unsigned char cachebuf[4096];
+	static br_ec_private_key csk;
+	br_ssl_session_cache_lru lru;
+	br_ssl_session_parameters saved;
+	br_x509_trust_anchor ta[1];
+	br_ssl_engine_context *ce, *se;
+	sess_opts o;
+	size_t leaflen, calen;
+	int ver;
+
+	printf("Ed25519 client certificate: ");
+	fflush(stdout);
+	leaflen = hextobin(leaf, ED_LEAF_EVIL_KEY);
+	calen = hextobin(ca, EC_CA);
+	ed_anchor(&ta[0], &src, ca, calen, BR_X509_TA_CA);
+	chain[0].data = leaf;
+	chain[0].data_len = leaflen;
+	csk.curve = BR_EC_secp256r1;
+	csk.x = (unsigned char *)FUZZ_KEY;
+	csk.xlen = sizeof FUZZ_KEY;
+
+	for (ver = 0; ver < 2; ver ++) {
+		br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
+		memset(&saved, 0, sizeof saved);
+		memset(&o, 0, sizeof o);
+		o.salt = (unsigned char)(230 + ver);
+		o.mtls = 1;
+		if (ver == 0) {
+			o.cv[0] = o.cv[1] = o.sv[0] = o.sv[1] = BR_TLS12;
+		}
+		sess_setup(&o, &saved, &lru, &ce, &se);
+		/* the server validates client certificates with a real X.509
+		   engine, and trusts the CA */
+		br_x509_minimal_init_full(&xm, ta, 1);
+		br_x509_minimal_set_time(&xm, 741443, 0);   /* 2030-01-01 */
+		br_ssl_engine_set_x509(se, &xm.vtable);
+		br_ssl_server_set_trust_anchor_names_alt(&lsc, ta, 1);
+		/* the client sends the certificate with the Ed25519 key */
+		br_ssl_client_set_single_ec(&lcc, chain, 1, &csk,
+			BR_KEYTYPE_SIGN, BR_KEYTYPE_EC, br_ec_get_default(),
+			br_ecdsa_sign_asn1_get_default());
+		br_ssl_client_reset(&lcc, "localhost", 0);
+		br_ssl_server_reset(&lsc);
+		fail_pump(ce, se);
+		/* TLS 1.2: a bad signature; TLS 1.3: an algorithm that is not
+		   for this key */
+		if (br_ssl_engine_last_error(se)
+			!= (ver == 0 ? BR_ERR_BAD_SIGNATURE : BR_ERR_INVALID_ALGORITHM)
+			|| br_ssl_engine_current_state(se) & BR_SSL_SENDAPP)
+		{
+			fprintf(stderr, "Ed25519 client certificate: error %d "
+				"(TLS 1.%d)\n", br_ssl_engine_last_error(se),
+				ver == 0 ? 2 : 3);
+			exit(EXIT_FAILURE);
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
 static void
 test_TLS13_ALERTS(void)
 {
@@ -14051,6 +14517,8 @@ static const struct {
 	STU(TLS13_CACHE),
 	STU(TLS13_ALERTS),
 	STU(ED25519),
+	STU(ED25519_X509),
+	STU(ED25519_CLIENT_CERT),
 	STU(SHAKE),
 	STU(HMAC_DRBG),
 	STU(AESCTR_DRBG),

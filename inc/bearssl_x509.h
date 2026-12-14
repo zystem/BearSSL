@@ -226,7 +226,8 @@ extern "C" {
  * \brief Aggregate structure for public keys.
  */
 typedef struct {
-	/** \brief Key type: `BR_KEYTYPE_RSA` or `BR_KEYTYPE_EC` */
+	/** \brief Key type: `BR_KEYTYPE_RSA`, `BR_KEYTYPE_EC` or
+	    `BR_KEYTYPE_ED25519` */
 	unsigned char key_type;
 	/** \brief Actual public key. */
 	union {
@@ -234,6 +235,8 @@ typedef struct {
 		br_rsa_public_key rsa;
 		/** \brief EC public key. */
 		br_ec_public_key ec;
+		/** \brief Ed25519 public key. */
+		br_ed25519_public_key ed25519;
 	} key;
 } br_x509_pkey;
 
@@ -284,6 +287,17 @@ typedef struct {
 #define BR_KEYTYPE_RSA    1
 /** \brief Key type: algorithm is EC. */
 #define BR_KEYTYPE_EC     2
+/**
+ * \brief Key type: algorithm is Ed25519.
+ *
+ * The decoders and the minimal X.509 engine know these keys (a public key
+ * in an end-entity certificate, a private key in PKCS#8). The value is
+ * not 3 on purpose: the key type is also tested as a set of bits against
+ * `BR_KEYTYPE_RSA` and `BR_KEYTYPE_EC`. A certificate
+ * or a trust anchor that is an issuer with an Ed25519 key cannot verify a
+ * signature yet: such a chain is refused with `BR_ERR_X509_UNSUPPORTED`.
+ */
+#define BR_KEYTYPE_ED25519  4
 
 /**
  * \brief Key type: usage is "key exchange".
@@ -1194,6 +1208,7 @@ typedef struct {
 	union {
 		br_rsa_private_key rsa;
 		br_ec_private_key ec;
+		br_ed25519_private_key ed25519;
 	} key;
 
 	/* CPU for the T0 virtual machine. */
@@ -1268,7 +1283,8 @@ br_skey_decoder_last_error(const br_skey_decoder_context *ctx)
 /**
  * \brief Get the decoded private key type.
  *
- * Private key type is `BR_KEYTYPE_RSA` or `BR_KEYTYPE_EC`. If decoding is
+ * Private key type is `BR_KEYTYPE_RSA`, `BR_KEYTYPE_EC` or
+ * `BR_KEYTYPE_ED25519`. If decoding is
  * not finished or failed, then 0 is returned.
  *
  * \param ctx   key decoder context.
@@ -1321,6 +1337,28 @@ br_skey_decoder_get_ec(const br_skey_decoder_context *ctx)
 {
 	if (ctx->err == 0 && ctx->key_type == BR_KEYTYPE_EC) {
 		return &ctx->key.ec;
+	} else {
+		return NULL;
+	}
+}
+
+/**
+ * \brief Get the decoded Ed25519 private key.
+ *
+ * This function returns `NULL` if the decoding failed, or is not
+ * finished, or the key is not Ed25519. The returned pointer references
+ * structures within the context that can become invalid if the context
+ * is reused or released. The key is read from PKCS#8 (RFC 8410), where
+ * the private key is the 32-byte seed.
+ *
+ * \param ctx   key decoder context.
+ * \return  decoded Ed25519 private key, or `NULL`.
+ */
+static inline const br_ed25519_private_key *
+br_skey_decoder_get_ed25519(const br_skey_decoder_context *ctx)
+{
+	if (ctx->err == 0 && ctx->key_type == BR_KEYTYPE_ED25519) {
+		return &ctx->key.ed25519;
 	} else {
 		return NULL;
 	}
