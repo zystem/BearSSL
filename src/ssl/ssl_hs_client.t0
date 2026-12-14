@@ -172,6 +172,10 @@ verify_SKE_sig(br_ssl_client_context *ctx,
 		}
 		hv_len = 36;
 	}
+	if (pk->key_type != (use_rsa ? BR_KEYTYPE_RSA : BR_KEYTYPE_EC)) {
+		/* the key of the certificate is of another type (e.g. Ed25519) */
+		return BR_ERR_WRONG_KEY_USAGE;
+	}
 	if (use_rsa) {
 		unsigned char tmp[64];
 		const unsigned char *hash_oid;

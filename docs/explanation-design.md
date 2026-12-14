@@ -27,7 +27,7 @@ BearSSL has a session cache for TLS 1.2 on the server. A TLS 1.3 ticket is a ran
 ## What is not here, and why
 
 - **0-RTT**: it needs anti-replay state; the plan excluded it.
-- **Ed25519**: BearSSL has no Ed25519 yet.
+- **Ed25519**: the signature code (`br_ed25519_i31_*`) and the keys in X.509 are there (2026-12-14); the handshake does not use them yet, and a certificate signed by an Ed25519 issuer is refused (the signature follows the signed data, so the data would have to be kept).
 - **TLS 1.3 only build** (a compile switch that drops TLS 1.2 or TLS 1.3 code): not done; the TLS 1.3 code is in every build, about 12 % of a minimal client or server (see [testing](testing.md)).
 
 ## How the code was checked

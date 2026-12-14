@@ -89,6 +89,9 @@ xpkeydup(const br_x509_pkey *pk)
 		pk2->key.ec.q = xblobdup(pk->key.ec.q, pk->key.ec.qlen);
 		pk2->key.ec.qlen = pk->key.ec.qlen;
 		break;
+	case BR_KEYTYPE_ED25519:
+		pk2->key.ed25519 = pk->key.ed25519;
+		break;
 	default:
 		fprintf(stderr, "Unknown public key type: %u\n",
 			(unsigned)pk->key_type);
@@ -109,6 +112,8 @@ xfreepkey(br_x509_pkey *pk)
 			break;
 		case BR_KEYTYPE_EC:
 			xfree(pk->key.ec.q);
+			break;
+		case BR_KEYTYPE_ED25519:
 			break;
 		default:
 			fprintf(stderr, "Unknown public key type: %u\n",

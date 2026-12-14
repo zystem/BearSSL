@@ -49,6 +49,6 @@ Set a certificate handler: `br_ssl_client_set_single_ec()` or `br_ssl_client_set
 
 ## What is supported
 
-- Client keys: ECDSA P-256, P-384, P-521 (hash by curve) and RSA-PSS. Not Ed25519.
+- Client keys: ECDSA P-256, P-384, P-521 (hash by curve) and RSA-PSS. Not Ed25519 (the key decoder reads it, the handshake does not use it yet).
 - The client answers CertificateRequest during the handshake. It does not answer a request after the handshake (post-handshake client authentication is not implemented).
 - With a resumed session no certificate is asked for again; the session ticket is only given to a client that was authenticated, if the server asked for authentication.

@@ -14,7 +14,7 @@
 
 **Does it support 0-RTT?** No, and there is no plan.
 
-**Does it support Ed25519 certificates?** No.
+**Does it support Ed25519 certificates?** Not in a handshake yet. Since 2026-12-14 the X.509 decoder, the minimal validator and `brssl` read an Ed25519 public key in an end-entity certificate, and the key decoder reads an Ed25519 private key (PKCS#8, RFC 8410). Neither TLS 1.3 nor TLS 1.2 signs or verifies with them yet, and a certificate signed by an Ed25519 issuer (a CA or a trust anchor) is refused with `BR_ERR_X509_UNSUPPORTED`.
 
 **Does a TLS 1.3 client talk to a TLS 1.2-only server?** Yes, if its minimum version is TLS 1.2 or lower: it falls back. With `BR_TLS13` as the minimum it fails with `BR_ERR_UNSUPPORTED_VERSION`.
 

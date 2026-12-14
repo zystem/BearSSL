@@ -961,6 +961,22 @@ size_t br_ec_compute_pub(const br_ec_impl *impl, br_ec_public_key *pk,
 	void *kbuf, const br_ec_private_key *sk);
 
 /**
+ * \brief Ed25519 public key (32 bytes, the encoding of RFC 8032).
+ */
+typedef struct {
+	/** \brief The public key. */
+	unsigned char key[32];
+} br_ed25519_public_key;
+
+/**
+ * \brief Ed25519 private key (the 32-byte seed of RFC 8032).
+ */
+typedef struct {
+	/** \brief The seed. */
+	unsigned char seed[32];
+} br_ed25519_private_key;
+
+/**
  * \brief Ed25519 seed length (bytes): the private key.
  */
 #define BR_ED25519_SEED_LEN     32
