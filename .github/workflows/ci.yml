@@ -122,7 +122,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gnutls-bin
       - name: Run the tests with gcov and add up the lines and branches
-        run: MIN=80 MIN13=90 MINB13=65 python3 -I test/coverage.py
+        run: MIN=90 MINB=80 MIN13=90 MINB13=65 python3 -I test/coverage.py
 
   # the same unit tests with AddressSanitizer and UndefinedBehaviorSanitizer,
   # every check of UBSan on: gcc, and clang with the function-type check

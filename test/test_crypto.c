@@ -10967,6 +10967,11 @@ loop_move(br_ssl_engine_context *from, br_ssl_engine_context *to)
 		size_t rl, n;
 
 		rb = br_ssl_engine_recvrec_buf(to, &rl);
+		if (rb == NULL && br_ssl_engine_last_error(to) != 0) {
+			/* the peer has failed: the rest of the flight is dropped */
+			br_ssl_engine_sendrec_ack(from, len);
+			return;
+		}
 		if (rb == NULL) {
 			fprintf(stderr, "TLS13_LOOPBACK failed: peer does not take bytes"
 				" (peer error %d, sender error %d)\n",
@@ -11245,6 +11250,1753 @@ test_TLS13_LOOPBACK(void)
 						"loop: ticket received");
 				}
 			}
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * TLS 1.2: the sample chains and keys of samples/ (the names of the two
+ * headers collide, so each one is included under other names).
+ */
+#define CERT0 EC_CERT0
+#define CERT1 EC_CERT1
+#define CHAIN EC_CHAIN
+#include "../samples/chain-ec.h"
+#undef CERT0
+#undef CERT1
+#undef CHAIN
+enum { EC_CHAIN_LEN = CHAIN_LEN };
+#undef CHAIN_LEN
+#define CERT0 RSA_CERT0
+#define CERT1 RSA_CERT1
+#define CHAIN RSA_CHAIN
+#include "../samples/chain-rsa.h"
+#undef CERT0
+#undef CERT1
+#undef CHAIN
+enum { RSA_CHAIN_LEN = CHAIN_LEN };
+#undef CHAIN_LEN
+#define CERT0 ECR_CERT0
+#define CERT1 ECR_CERT1
+#define CHAIN ECR_CHAIN
+#include "../samples/chain-ec+rsa.h"
+#undef CERT0
+#undef CERT1
+#undef CHAIN
+enum { ECR_CHAIN_LEN = CHAIN_LEN };
+#undef CHAIN_LEN
+#define EC EC_SKEY
+#include "../samples/key-ec.h"
+#undef EC
+#define RSA RSA_SKEY
+#define RSA_P SK_RSA_P
+#define RSA_Q SK_RSA_Q
+#define RSA_DP SK_RSA_DP
+#define RSA_DQ SK_RSA_DQ
+#define RSA_IQ SK_RSA_IQ
+#include "../samples/key-rsa.h"
+#undef RSA
+#undef RSA_P
+#undef RSA_Q
+#undef RSA_DP
+#undef RSA_DQ
+#undef RSA_IQ
+
+/*
+ * Every TLS 1.2 cipher suite of the full profile, client against server in
+ * one process, with the sample certificate that the suite needs: the record
+ * layers (CBC, GCM, CCM, ChaCha20-Poly1305, 3DES) and the key exchanges
+ * (ECDHE, RSA) are run in both directions, and a second connection resumes
+ * the session by its identifier: the master secret must stay the same.
+ */
+static void
+test_TLS12_LOOPBACK(void)
+{
+	static br_ssl_client_context lcc;
+	static br_ssl_server_context lsc;
+	static br_x509_minimal_context lxc;
+	static br_x509_knownkey_context lkk;
+	static unsigned char ib1[BR_SSL_BUFSIZE_BIDI], ib2[BR_SSL_BUFSIZE_BIDI];
+	static unsigned char cachebuf[4096];
+	static br_ssl_session_cache_lru lru;
+	static const uint16_t ec_suites[] = {
+		0xC02B, 0xC02C, 0xCCA9, 0xC023, 0xC024, 0xC009, 0xC00A,
+		0xC0AC, 0xC0AD, 0xC0AE, 0xC0AF, 0xC008,
+		/* ECDH with the key of the certificate */
+		0xC02D, 0xC02E, 0xC025, 0xC026, 0xC004, 0xC005
+	};
+	/* the same EC key, in a certificate that an RSA key has signed */
+	static const uint16_t ecrsa_suites[] = {
+		0xC031, 0xC032, 0xC029, 0xC02A, 0xC00E, 0xC00F
+	};
+	static const uint16_t rsa_suites[] = {
+		0xC02F, 0xC030, 0xCCA8, 0xC027, 0xC028, 0xC013, 0xC014,
+		0x009C, 0x009D, 0x003C, 0x003D, 0x002F, 0x0035,
+		0xC09C, 0xC09D, 0xC0A0, 0xC0A1, 0x000A, 0xC012
+	};
+	int kind, si, round;
+
+	printf("Test TLS 1.2 client against server: ");
+	fflush(stdout);
+
+	for (kind = 0; kind < 3; kind ++) {
+		const br_x509_certificate *chain;
+		size_t chain_len;
+		const uint16_t *suites;
+		int nsuites;
+		br_x509_decoder_context dc;
+
+		/* kind 0: EC certificate, 1: RSA certificate, 2: EC key with
+		   a certificate that an RSA key signed */
+		chain = kind == 1 ? RSA_CHAIN : kind == 2 ? ECR_CHAIN : EC_CHAIN;
+		chain_len = kind == 1 ? (size_t)RSA_CHAIN_LEN
+			: kind == 2 ? (size_t)ECR_CHAIN_LEN : (size_t)EC_CHAIN_LEN;
+		suites = kind == 1 ? rsa_suites : kind == 2 ? ecrsa_suites
+			: ec_suites;
+		nsuites = kind == 1 ? (int)(sizeof rsa_suites / sizeof rsa_suites[0])
+			: kind == 2 ? (int)(sizeof ecrsa_suites / sizeof ecrsa_suites[0])
+			: (int)(sizeof ec_suites / sizeof ec_suites[0]);
+		br_x509_decoder_init(&dc, NULL, NULL);
+		br_x509_decoder_push(&dc, chain[0].data, chain[0].data_len);
+		H13_CHECK(br_x509_decoder_last_error(&dc) == 0,
+			"tls12: decode the certificate");
+
+		for (si = 0; si < nsuites; si ++) {
+			br_ssl_session_parameters saved;
+
+			br_ssl_session_cache_lru_init(&lru, cachebuf,
+				sizeof cachebuf);
+			memset(&saved, 0, sizeof saved);
+			for (round = 0; round < 2; round ++) {
+				br_ssl_engine_context *ce, *se;
+				unsigned char sd[32];
+				int got;
+
+				br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+				if (kind == 1) {
+					br_ssl_server_init_full_rsa(&lsc, chain,
+						chain_len, &RSA_SKEY);
+					br_x509_knownkey_init_rsa(&lkk,
+						&br_x509_decoder_get_pkey(&dc)->key.rsa,
+						BR_KEYTYPE_KEYX | BR_KEYTYPE_SIGN);
+				} else {
+					br_ssl_server_init_full_ec(&lsc, chain,
+						chain_len,
+						kind == 2 ? BR_KEYTYPE_RSA : BR_KEYTYPE_EC,
+						&EC_SKEY);
+					br_x509_knownkey_init_ec(&lkk,
+						&br_x509_decoder_get_pkey(&dc)->key.ec,
+						BR_KEYTYPE_KEYX | BR_KEYTYPE_SIGN);
+				}
+				ce = &lcc.eng;
+				se = &lsc.eng;
+				br_ssl_engine_set_default_des_cbc(ce);
+				br_ssl_engine_set_default_des_cbc(se);
+				br_ssl_engine_set_x509(ce, &lkk.vtable);
+				br_ssl_engine_set_versions(ce, BR_TLS12, BR_TLS12);
+				br_ssl_engine_set_versions(se, BR_TLS12, BR_TLS12);
+				br_ssl_engine_set_suites(ce, &suites[si], 1);
+				br_ssl_engine_set_suites(se, &suites[si], 1);
+				br_ssl_server_set_cache(&lsc, &lru.vtable);
+				br_ssl_engine_set_buffer(ce, ib1, sizeof ib1, 1);
+				br_ssl_engine_set_buffer(se, ib2, sizeof ib2, 1);
+				ce->rng_os_rand_done = 1;
+				se->rng_os_rand_done = 1;
+				memset(sd, 0, sizeof sd);
+				sd[0] = (unsigned char)(kind * 64 + si);
+				sd[1] = (unsigned char)round;
+				br_ssl_engine_inject_entropy(ce, sd, 32);
+				sd[2] = 77;
+				br_ssl_engine_inject_entropy(se, sd, 32);
+				if (round) {
+					br_ssl_engine_set_session_parameters(ce, &saved);
+				}
+				br_ssl_client_reset(&lcc, "localhost", round);
+				br_ssl_server_reset(&lsc);
+
+				got = loop_pump(ce, se);
+				if (br_ssl_engine_last_error(ce) != 0
+					|| br_ssl_engine_last_error(se) != 0)
+				{
+					fprintf(stderr, "tls12 suite %04x round %d: "
+						"client error %d, server error %d\n",
+						suites[si], round,
+						br_ssl_engine_last_error(ce),
+						br_ssl_engine_last_error(se));
+				}
+				H13_CHECK(br_ssl_engine_last_error(ce) == 0
+					&& br_ssl_engine_last_error(se) == 0,
+					"tls12: no error");
+				H13_CHECK(ce->session.version == BR_TLS12
+					&& se->session.version == BR_TLS12
+					&& ce->session.cipher_suite == suites[si]
+					&& se->session.cipher_suite == suites[si],
+					"tls12: version and suite");
+				H13_CHECK(got == 2,
+					"tls12: application data both ways");
+				if (round) {
+					H13_CHECK(!memcmp(saved.master_secret,
+						ce->session.master_secret, 48),
+						"tls12: the session is resumed");
+				}
+				br_ssl_engine_get_session_parameters(ce, &saved);
+			}
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * TLS 1.2 with client authentication: the server is the RSA or the EC
+ * sample, the client has the RSA or the EC sample certificate (or none: the
+ * server must then refuse, with the documented error), over a suite of each
+ * key exchange; a client whose key cannot sign what the server accepts is
+ * refused as well.
+ */
+static void
+test_TLS12_MTLS(void)
+{
+	static br_ssl_client_context lcc;
+	static br_ssl_server_context lsc;
+	static br_x509_minimal_context lxc;
+	static br_x509_knownkey_context lkk, lsk;
+	static unsigned char ib1[BR_SSL_BUFSIZE_BIDI], ib2[BR_SSL_BUFSIZE_BIDI];
+	static unsigned char dn[8];
+	static const uint16_t ec_suite = 0xC02B, rsa_suite = 0xC02F;
+	br_x509_decoder_context dsrv[2], dcli[2];
+	br_x509_trust_anchor ta[1];
+	int skind, ckind;
+
+	printf("Test TLS 1.2 with client authentication: ");
+	fflush(stdout);
+
+	for (skind = 0; skind < 2; skind ++) {
+		br_x509_decoder_init(&dsrv[skind], NULL, NULL);
+		br_x509_decoder_push(&dsrv[skind],
+			skind ? RSA_CHAIN[0].data : EC_CHAIN[0].data,
+			skind ? RSA_CHAIN[0].data_len : EC_CHAIN[0].data_len);
+		H13_CHECK(br_x509_decoder_last_error(&dsrv[skind]) == 0,
+			"mtls12: decode the server certificate");
+		br_x509_decoder_init(&dcli[skind], NULL, NULL);
+		br_x509_decoder_push(&dcli[skind],
+			skind ? RSA_CHAIN[0].data : EC_CHAIN[0].data,
+			skind ? RSA_CHAIN[0].data_len : EC_CHAIN[0].data_len);
+	}
+	memcpy(dn, "ca", 2);
+	ta[0].dn.data = dn;
+	ta[0].dn.len = 2;
+	ta[0].flags = BR_X509_TA_CA;
+	ta[0].pkey = *br_x509_decoder_get_pkey(&dcli[0]);
+
+	for (skind = 0; skind < 2; skind ++) {
+		for (ckind = 0; ckind < 3; ckind ++) {
+			{
+				br_ssl_engine_context *ce, *se;
+				unsigned char sd[32];
+				uint16_t suite = skind ? rsa_suite : ec_suite;
+				int got, want_ok;
+				const br_x509_certificate *cc;
+				size_t ccl;
+
+				/* ckind 0: EC client certificate, 1: RSA, 2: none */
+				br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+				if (skind) {
+					br_ssl_server_init_full_rsa(&lsc, RSA_CHAIN,
+						RSA_CHAIN_LEN, &RSA_SKEY);
+					br_x509_knownkey_init_rsa(&lkk,
+						&br_x509_decoder_get_pkey(&dsrv[1])->key.rsa,
+						BR_KEYTYPE_KEYX | BR_KEYTYPE_SIGN);
+				} else {
+					br_ssl_server_init_full_ec(&lsc, EC_CHAIN,
+						EC_CHAIN_LEN, BR_KEYTYPE_EC, &EC_SKEY);
+					br_x509_knownkey_init_ec(&lkk,
+						&br_x509_decoder_get_pkey(&dsrv[0])->key.ec,
+						BR_KEYTYPE_SIGN);
+				}
+				ce = &lcc.eng;
+				se = &lsc.eng;
+				br_ssl_engine_set_x509(ce, &lkk.vtable);
+				cc = ckind == 1 ? RSA_CHAIN : EC_CHAIN;
+				ccl = ckind == 1 ? (size_t)RSA_CHAIN_LEN
+					: (size_t)EC_CHAIN_LEN;
+				if (ckind == 1) {
+					br_ssl_client_set_single_rsa(&lcc, cc, ccl,
+						&RSA_SKEY, br_rsa_pkcs1_sign_get_default());
+					br_x509_knownkey_init_rsa(&lsk,
+						&br_x509_decoder_get_pkey(&dcli[1])->key.rsa,
+						BR_KEYTYPE_SIGN);
+				} else if (ckind == 0) {
+					br_ssl_client_set_single_ec(&lcc, cc, ccl,
+						&EC_SKEY, BR_KEYTYPE_SIGN, BR_KEYTYPE_EC,
+						br_ec_get_default(),
+						br_ecdsa_sign_asn1_get_default());
+					br_x509_knownkey_init_ec(&lsk,
+						&br_x509_decoder_get_pkey(&dcli[0])->key.ec,
+						BR_KEYTYPE_SIGN);
+				} else {
+					br_x509_knownkey_init_ec(&lsk,
+						&br_x509_decoder_get_pkey(&dcli[0])->key.ec,
+						BR_KEYTYPE_SIGN);
+				}
+				br_ssl_server_set_trust_anchor_names_alt(&lsc, ta, 1);
+				br_ssl_engine_set_default_rsavrfy(se);
+				br_ssl_engine_set_ecdsa(se,
+					br_ecdsa_vrfy_asn1_get_default());
+				br_ssl_engine_set_x509(se, &lsk.vtable);
+				br_ssl_engine_set_versions(ce, BR_TLS12, BR_TLS12);
+				br_ssl_engine_set_versions(se, BR_TLS12, BR_TLS12);
+				br_ssl_engine_set_suites(ce, &suite, 1);
+				br_ssl_engine_set_suites(se, &suite, 1);
+				br_ssl_engine_set_buffer(ce, ib1, sizeof ib1, 1);
+				br_ssl_engine_set_buffer(se, ib2, sizeof ib2, 1);
+				ce->rng_os_rand_done = 1;
+				se->rng_os_rand_done = 1;
+				memset(sd, 0, sizeof sd);
+				sd[0] = (unsigned char)(skind * 16 + ckind * 4 + 1);
+				br_ssl_engine_inject_entropy(ce, sd, 32);
+				sd[2] = 77;
+				br_ssl_engine_inject_entropy(se, sd, 32);
+				br_ssl_client_reset(&lcc, "localhost", 0);
+				br_ssl_server_reset(&lsc);
+
+				got = loop_pump(ce, se);
+				want_ok = (ckind != 2);
+				if (want_ok) {
+					H13_CHECK(br_ssl_engine_last_error(ce) == 0
+						&& br_ssl_engine_last_error(se) == 0
+						&& got == 2,
+						"mtls12: a client with a certificate");
+				} else {
+					H13_CHECK(got != 2
+						&& br_ssl_engine_last_error(se)
+							== BR_ERR_NO_CLIENT_AUTH,
+						"mtls12: a client without a certificate");
+				}
+			}
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * The blocking I/O wrapper (br_sslio_*) over a client engine, talking to a
+ * server engine that sits behind the two callbacks of the client and
+ * answers every message with the same bytes.
+ */
+typedef struct {
+	br_ssl_engine_context *se;
+	unsigned char echo[256];
+	size_t echo_len;
+	unsigned char out[32768];   /* what the server has sent, not yet read */
+	size_t out_len;
+	int fail_write;             /* the next writes fail */
+	int fail_read;              /* the next reads fail */
+} sslio_peer;
+
+static void
+sslio_peer_step(sslio_peer *p)
+{
+	br_ssl_engine_context *se = p->se;
+	unsigned char *b;
+	size_t len;
+
+	if (br_ssl_engine_current_state(se) & BR_SSL_RECVAPP) {
+		b = br_ssl_engine_recvapp_buf(se, &len);
+		if (len > sizeof p->echo - p->echo_len) {
+			len = sizeof p->echo - p->echo_len;
+		}
+		memcpy(p->echo + p->echo_len, b, len);
+		p->echo_len += len;
+		br_ssl_engine_recvapp_ack(se, len);
+	}
+	if (p->echo_len > 0
+		&& (br_ssl_engine_current_state(se) & BR_SSL_SENDAPP))
+	{
+		b = br_ssl_engine_sendapp_buf(se, &len);
+		if (len > p->echo_len) {
+			len = p->echo_len;
+		}
+		memcpy(b, p->echo, len);
+		memmove(p->echo, p->echo + len, p->echo_len - len);
+		p->echo_len -= len;
+		br_ssl_engine_sendapp_ack(se, len);
+		br_ssl_engine_flush(se, 0);
+	}
+	/* what the server sends goes to a queue: it takes no input while it
+	   has output, and the client may write before it reads */
+	while ((b = br_ssl_engine_sendrec_buf(se, &len)) != NULL && len > 0) {
+		if (len > sizeof p->out - p->out_len) {
+			len = sizeof p->out - p->out_len;
+		}
+		if (len == 0) {
+			break;
+		}
+		memcpy(p->out + p->out_len, b, len);
+		p->out_len += len;
+		br_ssl_engine_sendrec_ack(se, len);
+	}
+}
+
+static int
+sslio_low_write(void *ctx, const unsigned char *data, size_t len)
+{
+	sslio_peer *p = ctx;
+	size_t off = 0;
+
+	if (p->fail_write) {
+		return -1;
+	}
+	while (off < len) {
+		unsigned char *rb;
+		size_t rl, n;
+
+		rb = br_ssl_engine_recvrec_buf(p->se, &rl);
+		if (rb == NULL) {
+			return -1;
+		}
+		n = len - off;
+		if (n > rl) {
+			n = rl;
+		}
+		memcpy(rb, data + off, n);
+		br_ssl_engine_recvrec_ack(p->se, n);
+		off += n;
+		sslio_peer_step(p);
+	}
+	return (int)len;
+}
+
+static int
+sslio_low_read(void *ctx, unsigned char *data, size_t len)
+{
+	sslio_peer *p = ctx;
+	size_t n;
+
+	if (p->fail_read) {
+		return -1;
+	}
+	sslio_peer_step(p);
+	n = p->out_len;
+	if (n == 0) {
+		return -1;
+	}
+	if (n > len) {
+		n = len;
+	}
+	memcpy(data, p->out, n);
+	memmove(p->out, p->out + n, p->out_len - n);
+	p->out_len -= n;
+	return (int)n;
+}
+
+static void
+test_SSLIO(void)
+{
+	static br_ssl_client_context lcc;
+	static br_ssl_server_context lsc;
+	static br_x509_minimal_context lxc;
+	static br_x509_knownkey_context lkk;
+	static unsigned char ib1[BR_SSL_BUFSIZE_BIDI], ib2[BR_SSL_BUFSIZE_BIDI];
+	static sslio_peer peer;
+	static unsigned char big[3000], back[3000];
+	br_x509_decoder_context dc;
+	static const uint16_t suites13[2] = { 0x1301, 0xC02B };
+	br_sslio_context ioc;
+	unsigned char sd[32], buf[64];
+	size_t u;
+	int vers;
+
+	printf("Test the blocking I/O wrapper: ");
+	fflush(stdout);
+
+	br_x509_decoder_init(&dc, NULL, NULL);
+	br_x509_decoder_push(&dc, EC_CHAIN[0].data, EC_CHAIN[0].data_len);
+	H13_CHECK(br_x509_decoder_last_error(&dc) == 0, "sslio: decode");
+	for (vers = 0; vers < 2; vers ++) {
+		memset(&peer, 0, sizeof peer);
+		br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+		br_ssl_server_init_full_ec(&lsc, EC_CHAIN, EC_CHAIN_LEN,
+			BR_KEYTYPE_EC, &EC_SKEY);
+		br_x509_knownkey_init_ec(&lkk, &br_x509_decoder_get_pkey(&dc)->key.ec,
+			BR_KEYTYPE_SIGN);
+		br_ssl_engine_set_x509(&lcc.eng, &lkk.vtable);
+		br_ssl_engine_set_versions(&lcc.eng, BR_TLS12,
+			vers ? BR_TLS13 : BR_TLS12);
+		br_ssl_engine_set_versions(&lsc.eng, BR_TLS12,
+			vers ? BR_TLS13 : BR_TLS12);
+		if (vers) {
+			/* the full profile lists TLS 1.2 suites only */
+			br_ssl_engine_set_suites(&lcc.eng, suites13, 2);
+			br_ssl_engine_set_suites(&lsc.eng, suites13, 2);
+		}
+		br_ssl_engine_set_buffer(&lcc.eng, ib1, sizeof ib1, 1);
+		br_ssl_engine_set_buffer(&lsc.eng, ib2, sizeof ib2, 1);
+		lcc.eng.rng_os_rand_done = 1;
+		lsc.eng.rng_os_rand_done = 1;
+		memset(sd, 0, sizeof sd);
+		sd[0] = (unsigned char)(vers + 1);
+		br_ssl_engine_inject_entropy(&lcc.eng, sd, 32);
+		sd[2] = 77;
+		br_ssl_engine_inject_entropy(&lsc.eng, sd, 32);
+		br_ssl_client_reset(&lcc, "localhost", 0);
+		br_ssl_server_reset(&lsc);
+		peer.se = &lsc.eng;
+		br_sslio_init(&ioc, &lcc.eng, sslio_low_read, &peer,
+			sslio_low_write, &peer);
+
+		/* a short message: write, flush, read back */
+		H13_CHECK(br_sslio_write_all(&ioc, "hello", 5) == 0,
+			"sslio: write");
+		H13_CHECK(br_sslio_flush(&ioc) == 0, "sslio: flush");
+		memset(buf, 0, sizeof buf);
+		H13_CHECK(br_sslio_read_all(&ioc, buf, 5) == 0
+			&& memcmp(buf, "hello", 5) == 0, "sslio: read back");
+		/* br_sslio_write and br_sslio_read return what they moved */
+		H13_CHECK(br_sslio_write(&ioc, "ab", 2) == 2, "sslio: partial write");
+		H13_CHECK(br_sslio_flush(&ioc) == 0, "sslio: flush 2");
+		H13_CHECK(br_sslio_read(&ioc, buf, 1) >= 1, "sslio: partial read");
+		/* the rest of that echo, then a message bigger than a record */
+		br_sslio_read(&ioc, buf, sizeof buf);
+		for (u = 0; u < sizeof big; u ++) {
+			big[u] = (unsigned char)(u * 7 + 3);
+		}
+		for (u = 0; u < sizeof big; u += 200) {
+			H13_CHECK(br_sslio_write_all(&ioc, big + u, 200) == 0
+				&& br_sslio_flush(&ioc) == 0, "sslio: write big");
+			H13_CHECK(br_sslio_read_all(&ioc, back + u, 200) == 0,
+				"sslio: read big");
+		}
+		H13_CHECK(!memcmp(big, back, sizeof big), "sslio: the data");
+		/*
+		 * The documentation of br_sslio_close() says 0 on success and
+		 * -1 on error, but the code (upstream's) returns 1 on success
+		 * and 0 on error. The test follows the code.
+		 */
+		H13_CHECK(br_sslio_close(&ioc) == 1, "sslio: close");
+		/* after the close nothing is read or written */
+		H13_CHECK(br_sslio_read(&ioc, buf, 1) < 0
+			&& br_sslio_write(&ioc, "x", 1) < 0,
+			"sslio: closed");
+	}
+
+	/*
+	 * A transport that fails: on the first write (the ClientHello), and on
+	 * the first read (the answer to it); each leaves BR_ERR_IO in the
+	 * engine, and nothing works any more. A connection whose peer failed
+	 * after the handshake gives a failure of the next read.
+	 */
+	for (vers = 0; vers < 3; vers ++) {
+		memset(&peer, 0, sizeof peer);
+		br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+		br_ssl_server_init_full_ec(&lsc, EC_CHAIN, EC_CHAIN_LEN,
+			BR_KEYTYPE_EC, &EC_SKEY);
+		br_x509_knownkey_init_ec(&lkk, &br_x509_decoder_get_pkey(&dc)->key.ec,
+			BR_KEYTYPE_SIGN);
+		br_ssl_engine_set_x509(&lcc.eng, &lkk.vtable);
+		br_ssl_engine_set_versions(&lcc.eng, BR_TLS12, BR_TLS12);
+		br_ssl_engine_set_versions(&lsc.eng, BR_TLS12, BR_TLS12);
+		br_ssl_engine_set_buffer(&lcc.eng, ib1, sizeof ib1, 1);
+		br_ssl_engine_set_buffer(&lsc.eng, ib2, sizeof ib2, 1);
+		lcc.eng.rng_os_rand_done = 1;
+		lsc.eng.rng_os_rand_done = 1;
+		memset(sd, 0, sizeof sd);
+		sd[0] = (unsigned char)(vers + 10);
+		br_ssl_engine_inject_entropy(&lcc.eng, sd, 32);
+		sd[2] = 77;
+		br_ssl_engine_inject_entropy(&lsc.eng, sd, 32);
+		br_ssl_client_reset(&lcc, "localhost", 0);
+		br_ssl_server_reset(&lsc);
+		peer.se = &lsc.eng;
+		br_sslio_init(&ioc, &lcc.eng, sslio_low_read, &peer,
+			sslio_low_write, &peer);
+		if (vers == 0) {
+			peer.fail_write = 1;
+		} else if (vers == 1) {
+			peer.fail_read = 1;
+		}
+		if (vers < 2) {
+			H13_CHECK(br_sslio_write_all(&ioc, "hello", 5) < 0
+				&& br_ssl_engine_last_error(&lcc.eng) == BR_ERR_IO,
+				"sslio: a failing transport");
+			H13_CHECK(br_sslio_flush(&ioc) < 0
+				&& br_sslio_read(&ioc, buf, 1) < 0,
+				"sslio: nothing works after a failure");
+		} else {
+			/* the handshake works, then the reads fail */
+			H13_CHECK(br_sslio_write_all(&ioc, "hello", 5) == 0
+				&& br_sslio_flush(&ioc) == 0, "sslio: write");
+			peer.fail_read = 1;
+			peer.out_len = 0;
+			H13_CHECK(br_sslio_read_all(&ioc, buf, 5) < 0
+				&& br_ssl_engine_last_error(&lcc.eng) == BR_ERR_IO,
+				"sslio: a read that fails");
+			/* a close that cannot finish */
+			H13_CHECK(br_sslio_close(&ioc) == 0, "sslio: failed close");
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * The encoders of private keys (raw and PKCS#8, RSA and EC) and of PEM
+ * objects: the sample keys are encoded, decoded again with the key decoder
+ * (and, for PEM, with the PEM decoder), and compared with the originals. The
+ * length asked for with a NULL destination must be the length written.
+ */
+typedef struct {
+	unsigned char buf[2048];
+	size_t len;
+} pem_sink;
+
+static void
+pem_sink_put(void *ctx, const void *src, size_t len)
+{
+	pem_sink *k = ctx;
+
+	if (len <= sizeof k->buf - k->len) {
+		memcpy(k->buf + k->len, src, len);
+		k->len += len;
+	}
+}
+
+/* Encode to PEM with the flags, decode, and compare with the source. */
+static void
+pem_roundtrip(const unsigned char *der, size_t der_len, const char *banner,
+	const char *name, unsigned flags)
+{
+	static char pem[8192];
+	static pem_sink sink;
+	br_pem_decoder_context pc;
+	size_t plen, off = 0;
+	int objects = 0, ended = 0;
+
+	plen = br_pem_encode(NULL, der, der_len, banner, flags);
+	H13_CHECK(plen > 0 && plen < sizeof pem, "pem: length");
+	H13_CHECK(br_pem_encode(pem, der, der_len, banner, flags) == plen,
+		"pem: length written");
+	H13_CHECK(pem[plen] == 0, "pem: final zero");
+	H13_CHECK((strstr(pem, "\r\n") != NULL) == ((flags & BR_PEM_CRLF) != 0),
+		"pem: line ends");
+	if (flags & BR_PEM_LINE64) {
+		const char *q = pem;
+
+		while (*q) {
+			const char *e = strpbrk(q, "\r\n");
+			size_t ll = e ? (size_t)(e - q) : strlen(q);
+
+			H13_CHECK(ll <= 64 || !strncmp(q, "-----", 5),
+				"pem: line length");
+			if (!e) {
+				break;
+			}
+			q = e + 1;
+		}
+	}
+	sink.len = 0;
+	br_pem_decoder_init(&pc);
+	while (off < plen) {
+		int ev;
+
+		off += br_pem_decoder_push(&pc, pem + off, plen - off);
+		ev = br_pem_decoder_event(&pc);
+		if (ev == BR_PEM_BEGIN_OBJ) {
+			H13_CHECK(!strcmp(br_pem_decoder_name(&pc), name),
+				"pem: the name");
+			br_pem_decoder_setdest(&pc, pem_sink_put, &sink);
+			objects ++;
+		} else if (ev == BR_PEM_END_OBJ) {
+			ended ++;
+		} else if (ev == BR_PEM_ERROR) {
+			H13_CHECK(0, "pem: the decoder fails");
+		}
+	}
+	H13_CHECK(objects == 1 && ended == 1, "pem: one object");
+	H13_CHECK(sink.len == der_len && !memcmp(sink.buf, der, der_len),
+		"pem: the bytes");
+}
+
+static void
+test_KEY_ENCODE(void)
+{
+	static unsigned char der[2048], nbuf[512], dbuf[512], kbuf[80];
+	br_skey_decoder_context sc;
+	br_ec_public_key epk;
+	br_rsa_public_key rpk;
+	unsigned char ebuf[4];
+	size_t len, n, dlen;
+	uint32_t pubexp;
+	int raw;
+
+	printf("Test the encoders of private keys and of PEM: ");
+	fflush(stdout);
+
+	/* EC */
+	H13_CHECK(br_ec_compute_pub(br_ec_get_default(), &epk, kbuf,
+		&EC_SKEY) == 65, "keyenc: EC public key");
+	for (raw = 0; raw < 2; raw ++) {
+		len = raw ? br_encode_ec_raw_der(NULL, &EC_SKEY, &epk)
+			: br_encode_ec_pkcs8_der(NULL, &EC_SKEY, &epk);
+		H13_CHECK(len > 0 && len < sizeof der, "keyenc: EC length");
+		H13_CHECK((raw ? br_encode_ec_raw_der(der, &EC_SKEY, &epk)
+			: br_encode_ec_pkcs8_der(der, &EC_SKEY, &epk)) == len,
+			"keyenc: EC length written");
+		br_skey_decoder_init(&sc);
+		br_skey_decoder_push(&sc, der, len);
+		H13_CHECK(br_skey_decoder_last_error(&sc) == 0
+			&& br_skey_decoder_key_type(&sc) == BR_KEYTYPE_EC
+			&& br_skey_decoder_get_ec(&sc)->curve == EC_SKEY.curve
+			&& br_skey_decoder_get_ec(&sc)->xlen == EC_SKEY.xlen
+			&& !memcmp(br_skey_decoder_get_ec(&sc)->x, EC_SKEY.x,
+				EC_SKEY.xlen), "keyenc: EC decoded");
+		pem_roundtrip(der, len,
+			raw ? BR_ENCODE_PEM_EC_RAW : BR_ENCODE_PEM_PKCS8,
+			raw ? "EC PRIVATE KEY" : "PRIVATE KEY", 0);
+		pem_roundtrip(der, len,
+			raw ? BR_ENCODE_PEM_EC_RAW : BR_ENCODE_PEM_PKCS8,
+			raw ? "EC PRIVATE KEY" : "PRIVATE KEY",
+			BR_PEM_LINE64 | BR_PEM_CRLF);
+	}
+
+	/* RSA */
+	n = br_rsa_compute_modulus_get_default()(nbuf, &RSA_SKEY);
+	pubexp = br_rsa_compute_pubexp_get_default()(&RSA_SKEY);
+	dlen = br_rsa_compute_privexp_get_default()(dbuf, &RSA_SKEY, pubexp);
+	H13_CHECK(n > 0 && pubexp != 0 && dlen > 0, "keyenc: RSA values");
+	ebuf[0] = (unsigned char)(pubexp >> 24);
+	ebuf[1] = (unsigned char)(pubexp >> 16);
+	ebuf[2] = (unsigned char)(pubexp >> 8);
+	ebuf[3] = (unsigned char)pubexp;
+	rpk.n = nbuf;
+	rpk.nlen = n;
+	rpk.e = ebuf;
+	rpk.elen = 4;
+	for (raw = 0; raw < 2; raw ++) {
+		len = raw ? br_encode_rsa_raw_der(NULL, &RSA_SKEY, &rpk, dbuf, dlen)
+			: br_encode_rsa_pkcs8_der(NULL, &RSA_SKEY, &rpk, dbuf, dlen);
+		H13_CHECK(len > 0 && len < sizeof der, "keyenc: RSA length");
+		H13_CHECK((raw ? br_encode_rsa_raw_der(der, &RSA_SKEY, &rpk,
+				dbuf, dlen)
+			: br_encode_rsa_pkcs8_der(der, &RSA_SKEY, &rpk,
+				dbuf, dlen)) == len, "keyenc: RSA length written");
+		br_skey_decoder_init(&sc);
+		br_skey_decoder_push(&sc, der, len);
+		H13_CHECK(br_skey_decoder_last_error(&sc) == 0
+			&& br_skey_decoder_key_type(&sc) == BR_KEYTYPE_RSA
+			&& br_skey_decoder_get_rsa(&sc)->n_bitlen
+				== RSA_SKEY.n_bitlen
+			&& br_skey_decoder_get_rsa(&sc)->plen == RSA_SKEY.plen
+			&& !memcmp(br_skey_decoder_get_rsa(&sc)->p, RSA_SKEY.p,
+				RSA_SKEY.plen)
+			&& !memcmp(br_skey_decoder_get_rsa(&sc)->iq, RSA_SKEY.iq,
+				RSA_SKEY.iqlen), "keyenc: RSA decoded");
+		pem_roundtrip(der, len,
+			raw ? BR_ENCODE_PEM_RSA_RAW : BR_ENCODE_PEM_PKCS8,
+			raw ? "RSA PRIVATE KEY" : "PRIVATE KEY", BR_PEM_LINE64);
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * The LRU session cache driven directly: eviction of the least recently
+ * used entry when it is full, promotion of a loaded entry, a repeated
+ * identifier, a buffer with room for one entry, and a buffer with room for
+ * none.
+ */
+static void
+lru_params(br_ssl_session_parameters *p, int n)
+{
+	memset(p, 0, sizeof *p);
+	memset(p->session_id, n, 32);
+	p->session_id[1] = (unsigned char)(n * 3);
+	p->session_id_len = 32;
+	p->version = BR_TLS12;
+	p->cipher_suite = 0xC02B;
+	memset(p->master_secret, 0x40 + n, 48);
+}
+
+static int
+lru_has(br_ssl_session_cache_lru *lru, br_ssl_server_context *sc, int n)
+{
+	br_ssl_session_parameters p;
+
+	lru_params(&p, n);
+	memset(p.master_secret, 0, 48);
+	if (!lru->vtable->load(&lru->vtable, sc, &p)) {
+		return 0;
+	}
+	return p.master_secret[0] == 0x40 + n && p.cipher_suite == 0xC02B;
+}
+
+static void
+test_LRU_CACHE(void)
+{
+	static br_ssl_server_context sc;
+	static unsigned char cachebuf[144 * 5 + 7], one[150], none[100];
+	br_ssl_session_cache_lru lru;
+	br_ssl_session_parameters p;
+	unsigned char sd[32];
+	int n;
+
+	printf("Test the LRU session cache: ");
+	fflush(stdout);
+	br_ssl_server_init_full_ec(&sc, EC_CHAIN, EC_CHAIN_LEN, BR_KEYTYPE_EC,
+		&EC_SKEY);
+	sc.eng.rng_os_rand_done = 1;
+	memset(sd, 9, sizeof sd);
+	br_ssl_engine_inject_entropy(&sc.eng, sd, 32);
+	br_ssl_server_reset(&sc);
+
+	/* room for five entries (the seven spare bytes are not enough for a sixth) */
+	br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
+	for (n = 1; n <= 7; n ++) {
+		lru_params(&p, n);
+		lru.vtable->save(&lru.vtable, &sc, &p);
+	}
+	H13_CHECK(!lru_has(&lru, &sc, 1) && !lru_has(&lru, &sc, 2),
+		"lru: the oldest entries are evicted");
+	for (n = 3; n <= 7; n ++) {
+		H13_CHECK(lru_has(&lru, &sc, n), "lru: the newest are kept");
+	}
+	/* an entry that is loaded becomes the newest: 3 survives, 4 goes */
+	H13_CHECK(lru_has(&lru, &sc, 3), "lru: load the oldest");
+	lru_params(&p, 8);
+	lru.vtable->save(&lru.vtable, &sc, &p);
+	H13_CHECK(lru_has(&lru, &sc, 3) && !lru_has(&lru, &sc, 4),
+		"lru: a loaded entry is promoted");
+	/* the head, a middle entry and the tail can all be loaded */
+	H13_CHECK(lru_has(&lru, &sc, 8) && lru_has(&lru, &sc, 5)
+		&& lru_has(&lru, &sc, 6) && lru_has(&lru, &sc, 7),
+		"lru: head, middle and tail");
+	/* the same identifier again is not stored twice and changes nothing */
+	lru_params(&p, 8);
+	memset(p.master_secret, 0x99, 48);
+	lru.vtable->save(&lru.vtable, &sc, &p);
+	H13_CHECK(lru_has(&lru, &sc, 8), "lru: a repeated identifier");
+	/* forget, then the entry is gone and its place is reused */
+	lru_params(&p, 5);
+	br_ssl_session_cache_lru_forget(&lru, p.session_id);
+	H13_CHECK(!lru_has(&lru, &sc, 5), "lru: forgotten");
+	lru_params(&p, 9);
+	lru.vtable->save(&lru.vtable, &sc, &p);
+	H13_CHECK(lru_has(&lru, &sc, 9), "lru: the place is reused");
+
+	/* room for one entry only */
+	br_ssl_session_cache_lru_init(&lru, one, sizeof one);
+	for (n = 1; n <= 3; n ++) {
+		lru_params(&p, n);
+		lru.vtable->save(&lru.vtable, &sc, &p);
+		H13_CHECK(lru_has(&lru, &sc, n)
+			&& (n == 1 || !lru_has(&lru, &sc, n - 1)),
+			"lru: one entry");
+	}
+	/* room for none */
+	br_ssl_session_cache_lru_init(&lru, none, sizeof none);
+	lru_params(&p, 1);
+	lru.vtable->save(&lru.vtable, &sc, &p);
+	H13_CHECK(!lru_has(&lru, &sc, 1), "lru: no room, nothing stored");
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * br_ec_all_m15 (the 15-bit code for all curves) against br_ec_all_m31:
+ * the generator times a scalar, an arbitrary point times a scalar, and the
+ * combined operation, on each curve that both have.
+ */
+static void
+test_EC_ALL_M15(void)
+{
+	static const int curves[] = { 23, 24, 25 };
+	int ci, k;
+
+	printf("Test br_ec_all_m15 against br_ec_all_m31: ");
+	fflush(stdout);
+	for (ci = 0; ci < 3; ci ++) {
+		int curve = curves[ci];
+		size_t glen, olen, u;
+		const unsigned char *g, *order;
+		unsigned char k1[66], k2[66], p1[133], p2[133], q1[133], q2[133];
+		uint32_t r1, r2;
+		size_t l1, l2;
+
+		H13_CHECK((br_ec_all_m15.supported_curves >> curve) & 1,
+			"ecm15: curve supported");
+		g = br_ec_all_m15.generator(curve, &glen);
+		order = br_ec_all_m15.order(curve, &olen);
+		H13_CHECK(g != NULL && order != NULL && olen <= sizeof k1
+			&& glen <= sizeof p1, "ecm15: generator and order");
+		for (k = 0; k < 6; k ++) {
+			for (u = 0; u < olen; u ++) {
+				k1[u] = (unsigned char)(u * 37 + k * 11 + 5);
+				k2[u] = (unsigned char)(u * 19 + k * 7 + 3);
+			}
+			k1[0] = 0;
+			k2[0] = 0;
+			/* generator times k1 */
+			l1 = br_ec_all_m15.mulgen(p1, k1, olen, curve);
+			l2 = br_ec_all_m31.mulgen(p2, k1, olen, curve);
+			H13_CHECK(l1 == l2 && l1 == glen && !memcmp(p1, p2, l1),
+				"ecm15: mulgen");
+			/* that point times k2 */
+			memcpy(q1, p1, l1);
+			memcpy(q2, p1, l1);
+			r1 = br_ec_all_m15.mul(q1, l1, k2, olen, curve);
+			r2 = br_ec_all_m31.mul(q2, l1, k2, olen, curve);
+			H13_CHECK(r1 == 1 && r2 == 1 && !memcmp(q1, q2, l1),
+				"ecm15: mul");
+			/* k1*G + k2*P, with P = k2*G */
+			memcpy(q1, g, glen);
+			memcpy(q2, g, glen);
+			memcpy(p1, p2, glen);
+			r1 = br_ec_all_m15.muladd(q1, p1, glen, k1, olen,
+				k2, olen, curve);
+			r2 = br_ec_all_m31.muladd(q2, p1, glen, k1, olen,
+				k2, olen, curve);
+			H13_CHECK(r1 == r2 && (r1 == 0 || !memcmp(q1, q2, glen)),
+				"ecm15: muladd");
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * RSA: the modulus, the public exponent and the private exponent that are
+ * computed from the private key, with the 15-bit and the 31-bit code: both
+ * must agree with each other, and with the public key in the sample chain.
+ */
+static void
+test_RSA_COMPUTE(void)
+{
+	static unsigned char n15[512], n31[512], d15[512], d31[512];
+	size_t l15, l31;
+	uint32_t e15, e31;
+
+	printf("Test the RSA private exponent computations: ");
+	fflush(stdout);
+	l15 = br_rsa_i15_compute_modulus(n15, &RSA_SKEY);
+	l31 = br_rsa_i31_compute_modulus(n31, &RSA_SKEY);
+	H13_CHECK(l15 > 0 && l15 == l31 && !memcmp(n15, n31, l15),
+		"rsa: modulus");
+	e15 = br_rsa_i15_compute_pubexp(&RSA_SKEY);
+	e31 = br_rsa_i31_compute_pubexp(&RSA_SKEY);
+	H13_CHECK(e15 != 0 && e15 == e31, "rsa: public exponent");
+	l15 = br_rsa_i15_compute_privexp(d15, &RSA_SKEY, e15);
+	l31 = br_rsa_i31_compute_privexp(d31, &RSA_SKEY, e31);
+	H13_CHECK(l15 > 0 && l15 == l31 && !memcmp(d15, d31, l15),
+		"rsa: private exponent");
+	/* a public exponent that is not valid for the key gives no result */
+	H13_CHECK(br_rsa_i15_compute_privexp(d15, &RSA_SKEY, 0) == 0
+		&& br_rsa_i31_compute_privexp(d31, &RSA_SKEY, 0) == 0
+		&& br_rsa_i15_compute_privexp(d15, &RSA_SKEY, 4) == 0
+		&& br_rsa_i31_compute_privexp(d31, &RSA_SKEY, 4) == 0,
+		"rsa: an invalid public exponent");
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * ECDSA signatures: the raw form to ASN.1 and back, on halves with and
+ * without a high bit and with leading zeros, up to the halves of a P-521
+ * signature (the long form of the length); and encodings that must be
+ * refused.
+ */
+static void
+test_ECDSA_ASN1(void)
+{
+	static const struct {
+		size_t half;
+		unsigned char r0, r1, s0, s1;
+	} v[] = {
+		{ 32, 0x80, 0x11, 0x7F, 0x22 },
+		{ 32, 0x00, 0x12, 0x55, 0x01 },
+		{ 32, 0x7F, 0x00, 0x00, 0x01 },
+		{ 48, 0xFF, 0x11, 0x01, 0x22 },
+		{ 66, 0x80, 0x33, 0xFF, 0x44 },
+		{ 66, 0x01, 0x33, 0x01, 0x44 },
+		{ 1, 0x80, 0x00, 0x01, 0x00 },
+		{ 2, 0x00, 0x80, 0x01, 0x02 }
+	};
+	static const unsigned char bad[][12] = {
+		/* not a SEQUENCE */
+		{ 0x31, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02 },
+		/* the length of the SEQUENCE is wrong */
+		{ 0x30, 0x07, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02 },
+		/* an unsupported long form */
+		{ 0x30, 0x82, 0x00, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02 },
+		/* the first element is not an INTEGER */
+		{ 0x30, 0x06, 0x04, 0x01, 0x01, 0x02, 0x01, 0x02 },
+		/* the second element is not an INTEGER */
+		{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x04, 0x01, 0x02 },
+		/* the first INTEGER is too long */
+		{ 0x30, 0x06, 0x02, 0x7F, 0x01, 0x02, 0x01, 0x02 },
+		/* the second INTEGER is too long */
+		{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x7F, 0x02 },
+		/* the first INTEGER has a length of 0x80 or more */
+		{ 0x30, 0x06, 0x02, 0x80, 0x01, 0x02, 0x01, 0x02 },
+		/* the second INTEGER has a length of 0x80 or more */
+		{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x81, 0x02 },
+		/* bytes after the second INTEGER */
+		{ 0x30, 0x07, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02, 0x00 }
+	};
+	unsigned char raw[132], buf[300];
+	size_t i, n, m;
+
+	printf("Test the ECDSA signature conversions: ");
+	fflush(stdout);
+	for (i = 0; i < sizeof v / sizeof v[0]; i ++) {
+		size_t half = v[i].half;
+
+		memset(raw, 0x21, sizeof raw);
+		raw[0] = v[i].r0;
+		if (half > 1) {
+			raw[1] = v[i].r1;
+		}
+		raw[half] = v[i].s0;
+		if (half > 1) {
+			raw[half + 1] = v[i].s1;
+		}
+		memcpy(buf, raw, 2 * half);
+		n = br_ecdsa_raw_to_asn1(buf, 2 * half);
+		H13_CHECK(n >= 8 && buf[0] == 0x30, "atr: encode");
+		m = br_ecdsa_asn1_to_raw(buf, n);
+		/* in each vector the longer half has no leading zero: the
+		   raw form is the original one */
+		H13_CHECK(m == 2 * half && !memcmp(buf, raw, m),
+			"atr: round trip");
+	}
+	for (i = 0; i < sizeof bad / sizeof bad[0]; i ++) {
+		size_t bl = bad[i][0] == 0x30 && bad[i][1] == 0x82 ? 10
+			: (i == 9 ? 9 : 8);
+
+		memcpy(buf, bad[i], bl);
+		H13_CHECK(br_ecdsa_asn1_to_raw(buf, bl) == 0, "atr: refused");
+	}
+	/* too short */
+	memcpy(buf, bad[0], 7);
+	H13_CHECK(br_ecdsa_asn1_to_raw(buf, 7) == 0, "atr: too short");
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * A record that was changed in transit is refused, whatever the record
+ * layer: the first byte, a byte in the middle and the last byte of the
+ * record (the padding of CBC, the tag of the AEAD modes) are changed one at
+ * a time, and the receiver must stop with a bad-MAC error and give nothing to
+ * the application.
+ */
+static void
+test_TLS12_TAMPER(void)
+{
+	static br_ssl_client_context lcc;
+	static br_ssl_server_context lsc;
+	static br_x509_minimal_context lxc;
+	static br_x509_knownkey_context lkk;
+	static unsigned char ib1[BR_SSL_BUFSIZE_BIDI], ib2[BR_SSL_BUFSIZE_BIDI];
+	static const uint16_t suites[] = {
+		0xC013, 0xC027, 0xC028, 0xC02F, 0xC030, 0xCCA8, 0x009C, 0x002F,
+		0xC09C, 0xC0A0, 0x000A
+	};
+	br_x509_decoder_context dc;
+	size_t si;
+	int where, dir;
+
+	printf("Test TLS 1.2 records that are changed in transit: ");
+	fflush(stdout);
+	br_x509_decoder_init(&dc, NULL, NULL);
+	br_x509_decoder_push(&dc, RSA_CHAIN[0].data, RSA_CHAIN[0].data_len);
+	H13_CHECK(br_x509_decoder_last_error(&dc) == 0, "tamper12: decode");
+	for (si = 0; si < sizeof suites / sizeof suites[0]; si ++) {
+		for (where = 0; where < 3; where ++) {
+			for (dir = 0; dir < 2; dir ++) {
+				br_ssl_engine_context *ce, *se, *from, *to;
+				unsigned char *b, sd[32];
+				size_t len, pos;
+				int u;
+
+				br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+				br_ssl_server_init_full_rsa(&lsc, RSA_CHAIN,
+					RSA_CHAIN_LEN, &RSA_SKEY);
+				br_x509_knownkey_init_rsa(&lkk,
+					&br_x509_decoder_get_pkey(&dc)->key.rsa,
+					BR_KEYTYPE_KEYX | BR_KEYTYPE_SIGN);
+				ce = &lcc.eng;
+				se = &lsc.eng;
+				br_ssl_engine_set_default_des_cbc(ce);
+				br_ssl_engine_set_default_des_cbc(se);
+				br_ssl_engine_set_x509(ce, &lkk.vtable);
+				br_ssl_engine_set_versions(ce, BR_TLS12, BR_TLS12);
+				br_ssl_engine_set_versions(se, BR_TLS12, BR_TLS12);
+				br_ssl_engine_set_suites(ce, &suites[si], 1);
+				br_ssl_engine_set_suites(se, &suites[si], 1);
+				br_ssl_engine_set_buffer(ce, ib1, sizeof ib1, 1);
+				br_ssl_engine_set_buffer(se, ib2, sizeof ib2, 1);
+				ce->rng_os_rand_done = 1;
+				se->rng_os_rand_done = 1;
+				memset(sd, 0, sizeof sd);
+				sd[0] = (unsigned char)(si + 1);
+				br_ssl_engine_inject_entropy(ce, sd, 32);
+				sd[2] = 77;
+				br_ssl_engine_inject_entropy(se, sd, 32);
+				br_ssl_client_reset(&lcc, "localhost", 0);
+				br_ssl_server_reset(&lsc);
+
+				/* the handshake, until both can send data */
+				for (u = 0; u < 200; u ++) {
+					unsigned cs = br_ssl_engine_current_state(ce);
+					unsigned ss = br_ssl_engine_current_state(se);
+
+					if ((cs & BR_SSL_SENDAPP) && (ss & BR_SSL_SENDAPP)) {
+						break;
+					}
+					if (cs & BR_SSL_SENDREC) {
+						loop_move(ce, se);
+					} else if (ss & BR_SSL_SENDREC) {
+						loop_move(se, ce);
+					}
+				}
+				H13_CHECK((br_ssl_engine_current_state(ce)
+					& BR_SSL_SENDAPP) != 0, "tamper12: handshake");
+				from = dir ? se : ce;
+				to = dir ? ce : se;
+				b = br_ssl_engine_sendapp_buf(from, &len);
+				memcpy(b, "some application data", 21);
+				br_ssl_engine_sendapp_ack(from, 21);
+				br_ssl_engine_flush(from, 0);
+				b = br_ssl_engine_sendrec_buf(from, &len);
+				H13_CHECK(b != NULL && len > 5 + 16, "tamper12: record");
+				pos = where == 0 ? 5 : where == 1 ? len / 2 : len - 1;
+				b[pos] ^= 0x40;
+				loop_move(from, to);
+				H13_CHECK(br_ssl_engine_last_error(to) == BR_ERR_BAD_MAC,
+					"tamper12: refused");
+				H13_CHECK(!(br_ssl_engine_current_state(to)
+					& BR_SSL_RECVAPP), "tamper12: nothing delivered");
+			}
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * 1024-bit RSA keys with other public exponents (3, 5, 17, 257 and 65537),
+ * made for this test with
+ *   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:1024 \
+ *     -pkeyopt rsa_keygen_pubexp:E
+ * (private values only: the public exponent and the modulus are computed;
+ * the primes were drawn again until both were 3 mod 4, as the computation
+ * of the public exponent requires).
+ */
+static const unsigned char pe3_P[] = {
+	0xEE, 0x2C, 0x5E, 0x63, 0xD6, 0x58, 0xBD, 0x3E, 0xC5, 0x46, 0x75, 0x72,
+	0x6C, 0xAF, 0x02, 0x4E, 0xE3, 0xC2, 0x72, 0x11, 0xAD, 0x15, 0xA8, 0x3E,
+	0x00, 0x36, 0x41, 0x29, 0x47, 0x39, 0x92, 0x8D, 0xEA, 0x43, 0x6D, 0x41,
+	0xC9, 0xF2, 0xE6, 0xD9, 0x64, 0x95, 0xC0, 0xBC, 0x75, 0x60, 0xDD, 0x16,
+	0x9E, 0x49, 0x25, 0x3B, 0xE5, 0x9C, 0x28, 0x27, 0x98, 0x8C, 0xF6, 0xC0,
+	0xF1, 0xCB, 0x42, 0xAF
+};
+static const unsigned char pe3_Q[] = {
+	0xC5, 0xC7, 0x4B, 0xCC, 0xD5, 0x55, 0x89, 0xB2, 0x13, 0x18, 0x01, 0xF0,
+	0xD1, 0xA1, 0x5D, 0x21, 0x50, 0x0C, 0xDB, 0xC7, 0x84, 0xA3, 0xDC, 0xB1,
+	0x98, 0xAE, 0x41, 0x00, 0xCD, 0x7C, 0xEE, 0x4F, 0x77, 0x0D, 0xC5, 0x7A,
+	0x47, 0xF9, 0x54, 0x05, 0xDF, 0xE3, 0x40, 0x63, 0x8D, 0x48, 0x48, 0x95,
+	0x37, 0x84, 0x74, 0xF9, 0x87, 0xE4, 0xCD, 0x15, 0x59, 0x86, 0xB6, 0x6B,
+	0x6D, 0x17, 0xEF, 0xBF
+};
+static const unsigned char pe3_DP[] = {
+	0x9E, 0xC8, 0x3E, 0xED, 0x39, 0x90, 0x7E, 0x29, 0xD8, 0xD9, 0xA3, 0xA1,
+	0x9D, 0xCA, 0x01, 0x89, 0xED, 0x2C, 0x4C, 0x0B, 0xC8, 0xB9, 0x1A, 0xD4,
+	0x00, 0x24, 0x2B, 0x70, 0xDA, 0x26, 0x61, 0xB3, 0xF1, 0x82, 0x48, 0xD6,
+	0x86, 0xA1, 0xEF, 0x3B, 0x98, 0x63, 0xD5, 0xD2, 0xF8, 0xEB, 0x3E, 0x0F,
+	0x14, 0x30, 0xC3, 0x7D, 0x43, 0xBD, 0x70, 0x1A, 0x65, 0xB3, 0x4F, 0x2B,
+	0x4B, 0xDC, 0xD7, 0x1F
+};
+static const unsigned char pe3_DQ[] = {
+	0x83, 0xDA, 0x32, 0x88, 0x8E, 0x39, 0x06, 0x76, 0xB7, 0x65, 0x56, 0xA0,
+	0x8B, 0xC0, 0xE8, 0xC0, 0xE0, 0x08, 0x92, 0x85, 0x03, 0x17, 0xE8, 0x76,
+	0x65, 0xC9, 0x80, 0xAB, 0x33, 0xA8, 0x9E, 0xDF, 0xA4, 0xB3, 0xD8, 0xFC,
+	0x2F, 0xFB, 0x8D, 0x59, 0x3F, 0xEC, 0xD5, 0x97, 0xB3, 0x85, 0x85, 0xB8,
+	0xCF, 0xAD, 0xA3, 0x51, 0x05, 0x43, 0x33, 0x63, 0x91, 0x04, 0x79, 0x9C,
+	0xF3, 0x65, 0x4A, 0x7F
+};
+static const unsigned char pe3_IQ[] = {
+	0x13, 0x57, 0x02, 0x72, 0xF0, 0xE9, 0x25, 0x2F, 0x88, 0xC4, 0x79, 0x0B,
+	0x7A, 0xD6, 0xBC, 0xB0, 0x83, 0xA9, 0xF6, 0x13, 0xAB, 0xD2, 0x21, 0xAF,
+	0xBC, 0xEC, 0xEC, 0x70, 0xB0, 0x84, 0x9C, 0x99, 0x96, 0x01, 0xBB, 0x2F,
+	0xC6, 0x1C, 0x29, 0xB7, 0x2D, 0xE5, 0x49, 0xDB, 0x60, 0x66, 0x43, 0xDA,
+	0xFA, 0x27, 0x0C, 0xEF, 0x88, 0x1E, 0x66, 0x30, 0x36, 0x19, 0xBF, 0xB4,
+	0xEF, 0x0A, 0x45, 0x94
+};
+static const unsigned char pe5_P[] = {
+	0xCE, 0xC9, 0x49, 0xED, 0x9C, 0xE8, 0x15, 0x48, 0x90, 0x49, 0xB3, 0xB5,
+	0x2C, 0x95, 0xB6, 0x1F, 0x10, 0x14, 0x9F, 0x6F, 0xD3, 0x55, 0x7C, 0xFF,
+	0x2B, 0x71, 0x30, 0xA9, 0xA3, 0x00, 0x32, 0xF5, 0x13, 0xB9, 0xA5, 0x58,
+	0x75, 0xBF, 0xD1, 0xD1, 0xFB, 0xED, 0x67, 0x35, 0x68, 0x1A, 0x8E, 0x3A,
+	0xFB, 0x22, 0x4E, 0x9C, 0xD8, 0x82, 0xE3, 0xE8, 0xFB, 0x09, 0x2F, 0xDD,
+	0x8E, 0x52, 0x03, 0x8F
+};
+static const unsigned char pe5_Q[] = {
+	0xC1, 0x51, 0x6A, 0x70, 0x4A, 0x16, 0xE1, 0x1F, 0xDA, 0x35, 0xD7, 0x78,
+	0xAA, 0xBC, 0xD1, 0x40, 0x13, 0x49, 0xBA, 0x04, 0x0D, 0xCA, 0xC0, 0xF4,
+	0xBD, 0x37, 0x45, 0x91, 0x79, 0x4E, 0x0A, 0xEF, 0xEC, 0x0C, 0x20, 0x2B,
+	0xDB, 0xA8, 0xBD, 0x9D, 0xAD, 0x88, 0x02, 0x47, 0xF9, 0x79, 0x17, 0x0D,
+	0x0E, 0xD8, 0x53, 0x90, 0xF0, 0xEA, 0x6D, 0x35, 0x58, 0x2A, 0xD9, 0x45,
+	0x06, 0xBD, 0x90, 0x1F
+};
+static const unsigned char pe5_DP[] = {
+	0xA5, 0x6D, 0xD4, 0xBE, 0x17, 0x20, 0x11, 0x06, 0xD9, 0xD4, 0x8F, 0xC4,
+	0x23, 0xAA, 0xF8, 0x18, 0xD9, 0xAA, 0x19, 0x26, 0x42, 0xAA, 0xCA, 0x65,
+	0xBC, 0x5A, 0x8D, 0x54, 0x82, 0x66, 0x8F, 0x2A, 0x76, 0x2E, 0x1D, 0xE0,
+	0x5E, 0x33, 0x0E, 0x41, 0x96, 0x57, 0x85, 0xC4, 0x53, 0x48, 0x71, 0xC8,
+	0xC8, 0xE8, 0x3E, 0xE3, 0xE0, 0x68, 0xB6, 0x53, 0xFC, 0x07, 0x59, 0x7E,
+	0x0B, 0x74, 0xCF, 0xA5
+};
+static const unsigned char pe5_DQ[] = {
+	0x4D, 0x53, 0xC4, 0x2C, 0xEA, 0x6F, 0x8D, 0x3F, 0xF0, 0xE2, 0x56, 0x30,
+	0x44, 0x4B, 0x86, 0xE6, 0x6E, 0x1D, 0x7D, 0x9B, 0x38, 0xB7, 0x80, 0x61,
+	0xE5, 0x49, 0x4F, 0x06, 0xFD, 0x52, 0x6A, 0xC6, 0x5E, 0x6B, 0x40, 0x11,
+	0x8B, 0x10, 0x4B, 0xD8, 0xAB, 0xD0, 0x00, 0xE9, 0x96, 0xFD, 0x3C, 0x6B,
+	0x9F, 0x89, 0xBB, 0x06, 0xC6, 0xC4, 0x2B, 0xAE, 0xF0, 0x11, 0x23, 0xB5,
+	0x35, 0xE5, 0x6C, 0xD9
+};
+static const unsigned char pe5_IQ[] = {
+	0x28, 0xB3, 0x20, 0xB2, 0x01, 0x1C, 0xDA, 0x42, 0x81, 0x5F, 0x66, 0x12,
+	0xCB, 0x3E, 0x15, 0x1A, 0x7B, 0x3F, 0xD4, 0xE9, 0x2C, 0xC4, 0x24, 0x83,
+	0x72, 0xA8, 0xC9, 0x8A, 0x97, 0xDF, 0xAF, 0x6D, 0xD4, 0x27, 0xAC, 0xD8,
+	0x59, 0x80, 0x82, 0x45, 0xD5, 0xA2, 0x2B, 0x0D, 0x6D, 0xB7, 0x6C, 0x60,
+	0xA3, 0xC2, 0x74, 0x94, 0x33, 0x88, 0xE6, 0xD6, 0xBB, 0xE0, 0x21, 0x66,
+	0xD7, 0x7D, 0x32, 0x7D
+};
+static const unsigned char pe17_P[] = {
+	0xEB, 0xC4, 0x73, 0xE7, 0x6E, 0x82, 0x42, 0xEF, 0xAA, 0x85, 0xC0, 0xA2,
+	0x51, 0x0F, 0x2D, 0x46, 0x6E, 0x5C, 0xAA, 0xC6, 0xEE, 0x14, 0x75, 0x37,
+	0x4D, 0x91, 0x7E, 0xDA, 0xB4, 0x1B, 0xAD, 0x8C, 0x51, 0xFA, 0x5B, 0x73,
+	0xAF, 0xC1, 0x02, 0x69, 0x74, 0xC8, 0x5B, 0x39, 0xBB, 0x0C, 0xDD, 0xA6,
+	0xAB, 0x01, 0x2E, 0x48, 0xD3, 0x95, 0x06, 0x47, 0xD7, 0x18, 0xA6, 0x41,
+	0xAD, 0x4A, 0x6B, 0xB3
+};
+static const unsigned char pe17_Q[] = {
+	0xDF, 0x1A, 0x71, 0x1F, 0x8B, 0xA1, 0x2A, 0x52, 0xFF, 0xA7, 0xFD, 0x1B,
+	0xFA, 0x53, 0xA9, 0xBF, 0xB3, 0x57, 0x86, 0x64, 0xC0, 0xE1, 0x08, 0xE9,
+	0x24, 0xBA, 0xDA, 0x26, 0x99, 0x15, 0xB6, 0xD2, 0xCD, 0x1C, 0x4F, 0x26,
+	0x96, 0x86, 0xFD, 0x00, 0x37, 0xF4, 0x9C, 0xD9, 0xBB, 0x03, 0x93, 0xE8,
+	0xB3, 0x98, 0x5E, 0x08, 0x9B, 0x0F, 0xF7, 0xC6, 0xE0, 0x66, 0xFF, 0xF7,
+	0xD8, 0x0B, 0xAF, 0x97
+};
+static const unsigned char pe17_DP[] = {
+	0xD0, 0x07, 0xB1, 0x8F, 0xF8, 0x18, 0x95, 0x6A, 0x0E, 0xEE, 0x7C, 0xCB,
+	0x74, 0xB3, 0x09, 0xD4, 0xBB, 0xBB, 0x2D, 0x46, 0x1D, 0x5D, 0x58, 0x5D,
+	0xF9, 0x26, 0x06, 0x84, 0xBD, 0x09, 0x5C, 0xE5, 0x39, 0x46, 0x50, 0xB1,
+	0x5E, 0xD7, 0x7A, 0x99, 0x48, 0xED, 0x05, 0x32, 0xF0, 0x56, 0xA5, 0x74,
+	0xF1, 0x3D, 0x46, 0xF4, 0xF6, 0xEC, 0xE7, 0x6C, 0x90, 0x9D, 0x47, 0x67,
+	0x20, 0x6E, 0xD7, 0x7F
+};
+static const unsigned char pe17_DQ[] = {
+	0x27, 0x5F, 0x04, 0xE7, 0x72, 0xFE, 0x52, 0xC3, 0x5A, 0x4A, 0xD2, 0x50,
+	0x3B, 0x3B, 0xF0, 0xC7, 0x7A, 0x00, 0x63, 0x02, 0xB8, 0xA0, 0x2E, 0xBF,
+	0xBB, 0x30, 0x08, 0x61, 0x2A, 0x12, 0xE4, 0x07, 0x15, 0x23, 0x1D, 0x06,
+	0xCF, 0x44, 0xFF, 0x78, 0x82, 0x58, 0x57, 0xEA, 0x30, 0x0F, 0xB0, 0xB0,
+	0x98, 0x29, 0xF2, 0x79, 0xFD, 0x3F, 0x0D, 0x9B, 0x91, 0x03, 0x1E, 0x1C,
+	0xAD, 0xA7, 0xB5, 0x93
+};
+static const unsigned char pe17_IQ[] = {
+	0x75, 0x6F, 0x69, 0xF7, 0x82, 0x00, 0x18, 0x13, 0xBE, 0x32, 0x7E, 0x11,
+	0x73, 0xE4, 0x26, 0x0C, 0x49, 0x4A, 0x82, 0xF3, 0x4C, 0x99, 0xE0, 0xF0,
+	0x29, 0xA5, 0x29, 0x3D, 0xE9, 0x09, 0xC2, 0xE9, 0x3B, 0xDC, 0xF7, 0x9B,
+	0x89, 0xB6, 0x1B, 0x22, 0xB6, 0x56, 0xA9, 0xFE, 0xDC, 0x4B, 0x50, 0x04,
+	0xAC, 0x7B, 0x0D, 0x32, 0x5E, 0x28, 0xCE, 0x7A, 0x32, 0x93, 0x0F, 0x0F,
+	0x4D, 0x04, 0x83, 0xB1
+};
+static const unsigned char pe257_P[] = {
+	0xE5, 0xD3, 0x2E, 0x88, 0x72, 0x72, 0xF7, 0xE2, 0x68, 0x6F, 0xF8, 0x1F,
+	0xCC, 0x7A, 0xD6, 0x6F, 0x83, 0x64, 0x6D, 0x6F, 0xF0, 0xCF, 0xAD, 0x68,
+	0xCE, 0xE4, 0xF7, 0x73, 0x5D, 0xE5, 0x42, 0x15, 0xCB, 0xF1, 0x40, 0x9E,
+	0x6F, 0xA7, 0x75, 0x39, 0x3D, 0x20, 0x0F, 0x25, 0xB2, 0x96, 0x4A, 0x79,
+	0xDB, 0x89, 0x34, 0x91, 0x41, 0xDD, 0x91, 0x48, 0x46, 0x7B, 0x9D, 0x1E,
+	0x03, 0x34, 0xA9, 0xEF
+};
+static const unsigned char pe257_Q[] = {
+	0xCC, 0xAD, 0xE2, 0xD2, 0xFF, 0xB6, 0x03, 0xE4, 0x5D, 0x8A, 0x80, 0xDB,
+	0xCD, 0xFE, 0x34, 0x40, 0x72, 0x7C, 0x8A, 0xD9, 0x5C, 0xE7, 0x4B, 0x27,
+	0x2C, 0x25, 0xA3, 0x3B, 0xAD, 0xE1, 0xCF, 0x80, 0x4A, 0x87, 0x8D, 0x84,
+	0x73, 0x0F, 0x3E, 0xEE, 0x5C, 0xE8, 0x7D, 0xE1, 0x4B, 0x4B, 0xA1, 0x21,
+	0x63, 0x14, 0x40, 0xB7, 0x6E, 0x0A, 0x58, 0x62, 0x27, 0xEE, 0x67, 0x09,
+	0xA4, 0x46, 0x13, 0x2B
+};
+static const unsigned char pe257_DP[] = {
+	0x54, 0x0F, 0x7B, 0x9A, 0x7F, 0x86, 0xB0, 0x54, 0xCD, 0x8B, 0x91, 0x8A,
+	0x22, 0xF2, 0x28, 0x94, 0x5D, 0xE0, 0xFF, 0x2F, 0xEA, 0x81, 0xBF, 0xEC,
+	0x8F, 0x68, 0xAA, 0x32, 0x2A, 0x4F, 0xDE, 0x65, 0x9B, 0x47, 0x4E, 0x6B,
+	0xC1, 0x3E, 0x3E, 0xCC, 0x38, 0x39, 0x8C, 0x03, 0xD3, 0xBF, 0x6F, 0xE8,
+	0xD5, 0xC6, 0x9A, 0xB2, 0xA3, 0x8B, 0xCF, 0x89, 0x00, 0xE0, 0x83, 0x2D,
+	0xD7, 0x56, 0x00, 0x65
+};
+static const unsigned char pe257_DQ[] = {
+	0x91, 0xBE, 0x8E, 0x96, 0x3E, 0x8C, 0x90, 0x38, 0x06, 0xD7, 0x2A, 0xF2,
+	0x2E, 0x12, 0xA4, 0xB5, 0x5C, 0x7A, 0x8C, 0xB4, 0xAC, 0xBC, 0x9A, 0x1E,
+	0xE1, 0xAD, 0x3A, 0x75, 0x34, 0x18, 0x53, 0x01, 0xB3, 0x93, 0x52, 0xD6,
+	0xD7, 0x68, 0x7D, 0x7E, 0xE5, 0x84, 0xAD, 0x4E, 0xBE, 0x14, 0xFB, 0x33,
+	0xAA, 0x29, 0x50, 0xF2, 0x2D, 0x7B, 0xE9, 0x44, 0xE5, 0xA5, 0xC5, 0xE2,
+	0x02, 0x6B, 0xAC, 0x07
+};
+static const unsigned char pe257_IQ[] = {
+	0x2D, 0x1B, 0x18, 0x0D, 0x75, 0x10, 0x58, 0x05, 0xEA, 0x2F, 0x46, 0xA6,
+	0x8D, 0x82, 0x64, 0xD9, 0x1D, 0x1D, 0xEE, 0xAA, 0x82, 0x50, 0x92, 0xA4,
+	0x1C, 0x99, 0xE1, 0xDC, 0xC8, 0x2F, 0xBA, 0xC9, 0xEA, 0xD7, 0x9B, 0x62,
+	0xEE, 0xD2, 0x47, 0x7C, 0x29, 0xB6, 0x76, 0x6D, 0xFF, 0x85, 0x2F, 0x93,
+	0x5C, 0x43, 0x56, 0x65, 0x50, 0xF2, 0xC1, 0x12, 0xFB, 0xA2, 0x99, 0x44,
+	0xE6, 0x81, 0xD3, 0xC7
+};
+static const unsigned char pe65537_P[] = {
+	0xEA, 0x8C, 0x93, 0x13, 0xEB, 0xE6, 0xF6, 0x6A, 0xCA, 0xF7, 0x92, 0xFC,
+	0x90, 0x08, 0x09, 0x29, 0xD1, 0x52, 0x1C, 0x4F, 0x91, 0x30, 0x4B, 0x5C,
+	0xCC, 0xBE, 0xE0, 0x04, 0x57, 0xA9, 0xE2, 0x91, 0x72, 0xCE, 0x8F, 0xC8,
+	0x73, 0x26, 0x6B, 0xC6, 0x35, 0x9F, 0xDF, 0xD9, 0x19, 0x0E, 0xBB, 0x85,
+	0x04, 0x86, 0x1B, 0x1C, 0xE9, 0x2D, 0x57, 0xE1, 0x1F, 0xDF, 0x04, 0xB7,
+	0x09, 0x48, 0xFE, 0x4F
+};
+static const unsigned char pe65537_Q[] = {
+	0xCD, 0x15, 0x4C, 0xA9, 0x13, 0x37, 0xC8, 0x19, 0x42, 0x61, 0xF4, 0xD3,
+	0xD3, 0x30, 0x42, 0x54, 0x3B, 0x88, 0x55, 0x86, 0x14, 0x55, 0x77, 0x78,
+	0xB3, 0xC0, 0x45, 0xF2, 0xFB, 0xB5, 0x97, 0x60, 0xD6, 0xC6, 0xF4, 0xE7,
+	0x11, 0x3A, 0x6C, 0x49, 0xD6, 0x3B, 0xC5, 0x03, 0x42, 0xE7, 0x8C, 0xF7,
+	0xC7, 0xD1, 0x63, 0xC5, 0x83, 0x5B, 0xBA, 0x11, 0x55, 0xC3, 0xBA, 0x0A,
+	0x5E, 0xAA, 0x87, 0xC7
+};
+static const unsigned char pe65537_DP[] = {
+	0x66, 0x1C, 0xD5, 0x5B, 0x72, 0xF4, 0x96, 0x8B, 0x5F, 0xD9, 0xF1, 0x10,
+	0x2B, 0xD4, 0x93, 0xC8, 0xB4, 0xEC, 0xBE, 0x8E, 0x95, 0x73, 0x25, 0x1C,
+	0x3D, 0xB7, 0x4B, 0xE8, 0x18, 0x12, 0x4A, 0x25, 0x70, 0x8A, 0x25, 0x66,
+	0xEB, 0x5A, 0xEA, 0xC8, 0xDC, 0x47, 0xC2, 0x38, 0xCE, 0x03, 0xEF, 0xF7,
+	0xB5, 0x44, 0x7D, 0x41, 0x54, 0xF2, 0xFC, 0xB3, 0x72, 0x20, 0xB1, 0xF8,
+	0xCD, 0xFE, 0x0D, 0x59
+};
+static const unsigned char pe65537_DQ[] = {
+	0xCC, 0x1E, 0x8F, 0xFF, 0x94, 0x76, 0x27, 0xBE, 0x24, 0x59, 0x35, 0x02,
+	0x04, 0x27, 0xFB, 0x4C, 0xB5, 0x38, 0x3B, 0xCF, 0x48, 0xBB, 0xCC, 0x3E,
+	0xA1, 0xC2, 0x14, 0x9D, 0x04, 0xB4, 0xB7, 0xE7, 0x95, 0xBD, 0xCE, 0x91,
+	0x91, 0x8F, 0x31, 0xAA, 0xC8, 0x05, 0x13, 0x50, 0xEC, 0xAD, 0x64, 0x9C,
+	0x56, 0x10, 0x6D, 0x9A, 0x6F, 0xE4, 0xC3, 0x2C, 0x6F, 0xCD, 0x70, 0x84,
+	0xD3, 0xB6, 0x2D, 0x8F
+};
+static const unsigned char pe65537_IQ[] = {
+	0x70, 0x67, 0x38, 0x09, 0x73, 0xD9, 0xDD, 0x77, 0x0F, 0xAE, 0xC5, 0xE1,
+	0xB6, 0xEE, 0xA2, 0xD2, 0x58, 0xC3, 0x03, 0x2C, 0x8C, 0x61, 0xD0, 0x32,
+	0x17, 0x27, 0x2C, 0x90, 0xB6, 0xAA, 0xE6, 0xBB, 0xAA, 0x17, 0xEC, 0xAD,
+	0x16, 0xD1, 0x3F, 0xBF, 0xF2, 0x0A, 0x0A, 0x59, 0x69, 0xB6, 0x78, 0x9A,
+	0x04, 0xEE, 0xA6, 0x01, 0xDA, 0xA5, 0x74, 0xAF, 0x2D, 0x86, 0xF8, 0x03,
+	0x35, 0x88, 0x5C, 0x27
+};
+
+/*
+ * The public exponent, the modulus and the private exponent computed from
+ * each of those keys, with the 15-bit and the 31-bit code: the two agree,
+ * the exponent is the one that the key was made with, and a signature made
+ * with the key is verified with the computed public key.
+ */
+static void
+test_RSA_EXPONENTS(void)
+{
+	static const struct {
+		uint32_t e;
+		const unsigned char *p, *q, *dp, *dq, *iq;
+	} keys[] = {
+		{ 3, pe3_P, pe3_Q, pe3_DP, pe3_DQ, pe3_IQ },
+		{ 5, pe5_P, pe5_Q, pe5_DP, pe5_DQ, pe5_IQ },
+		{ 17, pe17_P, pe17_Q, pe17_DP, pe17_DQ, pe17_IQ },
+		{ 257, pe257_P, pe257_Q, pe257_DP, pe257_DQ, pe257_IQ },
+		{ 65537, pe65537_P, pe65537_Q, pe65537_DP, pe65537_DQ, pe65537_IQ }
+	};
+	static unsigned char n15[128], n31[128], d15[128], d31[128];
+	static unsigned char msg[128], sig[128], back[128];
+	size_t i, u;
+
+	printf("Test RSA keys with other public exponents: ");
+	fflush(stdout);
+	for (i = 0; i < sizeof keys / sizeof keys[0]; i ++) {
+		br_rsa_private_key sk;
+		br_rsa_public_key pk;
+		unsigned char eb[4];
+		size_t l15, l31;
+
+		sk.n_bitlen = 1024;
+		sk.p = (unsigned char *)keys[i].p;
+		sk.plen = 64;
+		sk.q = (unsigned char *)keys[i].q;
+		sk.qlen = 64;
+		sk.dp = (unsigned char *)keys[i].dp;
+		sk.dplen = 64;
+		sk.dq = (unsigned char *)keys[i].dq;
+		sk.dqlen = 64;
+		sk.iq = (unsigned char *)keys[i].iq;
+		sk.iqlen = 64;
+		H13_CHECK(br_rsa_i15_compute_pubexp(&sk) == keys[i].e
+			&& br_rsa_i31_compute_pubexp(&sk) == keys[i].e,
+			"rsaexp: public exponent");
+		l15 = br_rsa_i15_compute_modulus(n15, &sk);
+		l31 = br_rsa_i31_compute_modulus(n31, &sk);
+		H13_CHECK(l15 == 128 && l15 == l31 && !memcmp(n15, n31, 128),
+			"rsaexp: modulus");
+		l15 = br_rsa_i15_compute_privexp(d15, &sk, keys[i].e);
+		l31 = br_rsa_i31_compute_privexp(d31, &sk, keys[i].e);
+		H13_CHECK(l15 > 0 && l15 == l31 && !memcmp(d15, d31, l15),
+			"rsaexp: private exponent");
+		eb[0] = (unsigned char)(keys[i].e >> 24);
+		eb[1] = (unsigned char)(keys[i].e >> 16);
+		eb[2] = (unsigned char)(keys[i].e >> 8);
+		eb[3] = (unsigned char)keys[i].e;
+		pk.n = n31;
+		pk.nlen = 128;
+		pk.e = eb;
+		pk.elen = 4;
+		for (u = 0; u < sizeof msg; u ++) {
+			msg[u] = (unsigned char)(u * 5 + i + 1);
+		}
+		msg[0] = 0;
+		memcpy(sig, msg, sizeof msg);
+		H13_CHECK(br_rsa_i31_private(sig, &sk) == 1,
+			"rsaexp: private operation");
+		memcpy(back, sig, sizeof back);
+		H13_CHECK(br_rsa_i31_public(back, sizeof back, &pk) == 1
+			&& !memcmp(back, msg, sizeof msg),
+			"rsaexp: the public exponent undoes it");
+		memcpy(back, sig, sizeof back);
+		H13_CHECK(br_rsa_i15_public(back, sizeof back, &pk) == 1
+			&& !memcmp(back, msg, sizeof msg),
+			"rsaexp: the same with the 15-bit code");
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * TLS 1.3 with RSA certificates (signatures of the RSA-PSS kind), for each
+ * suite: a server with an RSA certificate, with and without a client that has
+ * an RSA certificate too; and a server whose RSA key may not sign, which
+ * cannot be used for TLS 1.3.
+ */
+static void
+test_TLS13_RSA(void)
+{
+	static br_ssl_client_context lcc;
+	static br_ssl_server_context lsc;
+	static br_x509_minimal_context lxc;
+	static br_x509_knownkey_context lkk, lsk;
+	static unsigned char ib1[BR_SSL_BUFSIZE_BIDI], ib2[BR_SSL_BUFSIZE_BIDI];
+	static const uint16_t suites[3] = { 0x1301, 0x1302, 0x1303 };
+	static unsigned char dn[8];
+	br_x509_decoder_context dc;
+	br_x509_trust_anchor ta[1];
+	int si, mtls, signing;
+
+	printf("Test TLS 1.3 with RSA certificates: ");
+	fflush(stdout);
+	br_x509_decoder_init(&dc, NULL, NULL);
+	br_x509_decoder_push(&dc, RSA_CHAIN[0].data, RSA_CHAIN[0].data_len);
+	H13_CHECK(br_x509_decoder_last_error(&dc) == 0, "rsa13: decode");
+	memcpy(dn, "ca", 2);
+	ta[0].dn.data = dn;
+	ta[0].dn.len = 2;
+	ta[0].flags = BR_X509_TA_CA;
+	ta[0].pkey = *br_x509_decoder_get_pkey(&dc);
+
+	for (si = 0; si < 3; si ++) {
+		for (mtls = 0; mtls < 2; mtls ++) {
+			for (signing = 0; signing < 2; signing ++) {
+				br_ssl_engine_context *ce, *se;
+				unsigned char sd[32];
+				int got;
+
+				br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+				br_ssl_server_init_full_rsa(&lsc, RSA_CHAIN,
+					RSA_CHAIN_LEN, &RSA_SKEY);
+				if (!signing) {
+					/* a key that may only decrypt */
+					br_ssl_server_set_single_rsa(&lsc, RSA_CHAIN,
+						RSA_CHAIN_LEN, &RSA_SKEY, BR_KEYTYPE_KEYX,
+						br_rsa_private_get_default(),
+						br_rsa_pkcs1_sign_get_default());
+				}
+				ce = &lcc.eng;
+				se = &lsc.eng;
+				br_x509_knownkey_init_rsa(&lkk, &ta[0].pkey.key.rsa,
+					BR_KEYTYPE_SIGN);
+				br_ssl_engine_set_x509(ce, &lkk.vtable);
+				if (mtls) {
+					br_ssl_client_set_single_rsa(&lcc, RSA_CHAIN,
+						RSA_CHAIN_LEN, &RSA_SKEY,
+						br_rsa_pkcs1_sign_get_default());
+					br_ssl_server_set_trust_anchor_names_alt(&lsc, ta, 1);
+					br_x509_knownkey_init_rsa(&lsk,
+						&ta[0].pkey.key.rsa, BR_KEYTYPE_SIGN);
+					br_ssl_engine_set_x509(se, &lsk.vtable);
+					br_ssl_engine_set_default_rsavrfy(se);
+				}
+				br_ssl_engine_set_versions(ce, BR_TLS13, BR_TLS13);
+				br_ssl_engine_set_versions(se, BR_TLS13, BR_TLS13);
+				br_ssl_engine_set_suites(ce, &suites[si], 1);
+				br_ssl_engine_set_suites(se, &suites[si], 1);
+				br_ssl_engine_set_buffer(ce, ib1, sizeof ib1, 1);
+				br_ssl_engine_set_buffer(se, ib2, sizeof ib2, 1);
+				ce->rng_os_rand_done = 1;
+				se->rng_os_rand_done = 1;
+				memset(sd, 0, sizeof sd);
+				sd[0] = (unsigned char)(si * 4 + mtls * 2 + signing + 1);
+				br_ssl_engine_inject_entropy(ce, sd, 32);
+				sd[2] = 77;
+				br_ssl_engine_inject_entropy(se, sd, 32);
+				br_ssl_client_reset(&lcc, "localhost", 0);
+				br_ssl_server_reset(&lsc);
+
+				got = loop_pump(ce, se);
+				if (signing) {
+					H13_CHECK(br_ssl_engine_last_error(ce) == 0
+						&& br_ssl_engine_last_error(se) == 0
+						&& got == 2
+						&& ce->session.version == BR_TLS13
+						&& ce->session.cipher_suite == suites[si],
+						"rsa13: the handshake");
+				} else {
+					H13_CHECK(got != 2
+						&& br_ssl_engine_last_error(se) != 0,
+						"rsa13: a key that cannot sign is refused");
+				}
+			}
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * Client authentication with an EC key, for each way that the key may be
+ * used: to sign only, to agree on a key only (ECDH), or both; against a
+ * server that uses ECDHE (the client must sign) and against one that uses a
+ * static ECDH key (the client may agree on a key, or sign); in TLS 1.2 and
+ * in TLS 1.3 (where only a signature is possible).
+ */
+static void
+test_MTLS_EC_USAGES(void)
+{
+	static br_ssl_client_context lcc;
+	static br_ssl_server_context lsc;
+	static br_x509_minimal_context lxc;
+	static br_x509_knownkey_context lkk, lsk;
+	static unsigned char ib1[BR_SSL_BUFSIZE_BIDI], ib2[BR_SSL_BUFSIZE_BIDI];
+	static unsigned char dn[8];
+	static const unsigned usages[3] = {
+		BR_KEYTYPE_SIGN, BR_KEYTYPE_KEYX,
+		BR_KEYTYPE_KEYX | BR_KEYTYPE_SIGN
+	};
+	/* the server: ECDHE_ECDSA, ECDH_ECDSA, TLS 1.3 */
+	static const uint16_t suites[3] = { 0xC02B, 0xC02D, 0x1301 };
+	br_x509_decoder_context dc;
+	br_x509_trust_anchor ta[1];
+	int mode, uu, issuer;
+
+	printf("Test client authentication with an EC key: ");
+	fflush(stdout);
+	br_x509_decoder_init(&dc, NULL, NULL);
+	br_x509_decoder_push(&dc, EC_CHAIN[0].data, EC_CHAIN[0].data_len);
+	H13_CHECK(br_x509_decoder_last_error(&dc) == 0, "mtlsec: decode");
+	memcpy(dn, "ca", 2);
+	ta[0].dn.data = dn;
+	ta[0].dn.len = 2;
+	ta[0].flags = BR_X509_TA_CA;
+	ta[0].pkey = *br_x509_decoder_get_pkey(&dc);
+
+	for (mode = 0; mode < 3; mode ++) {
+		for (uu = 0; uu < 3; uu ++) {
+			for (issuer = 0; issuer < 2; issuer ++) {
+				br_ssl_engine_context *ce, *se;
+				unsigned char sd[32];
+				int got, ok;
+
+				br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+				br_ssl_server_init_full_ec(&lsc, EC_CHAIN,
+					EC_CHAIN_LEN, BR_KEYTYPE_EC, &EC_SKEY);
+				ce = &lcc.eng;
+				se = &lsc.eng;
+				br_x509_knownkey_init_ec(&lkk, &ta[0].pkey.key.ec,
+					BR_KEYTYPE_KEYX | BR_KEYTYPE_SIGN);
+				br_ssl_engine_set_x509(ce, &lkk.vtable);
+				/* the client certificate is the EC sample; the
+				   issuer key type that the client declares is
+				   EC (right) or RSA */
+				br_ssl_client_set_single_ec(&lcc, EC_CHAIN,
+					EC_CHAIN_LEN, &EC_SKEY, usages[uu],
+					issuer ? BR_KEYTYPE_RSA : BR_KEYTYPE_EC,
+					br_ec_get_default(),
+					br_ecdsa_sign_asn1_get_default());
+				br_x509_knownkey_init_ec(&lsk, &ta[0].pkey.key.ec,
+					BR_KEYTYPE_KEYX | BR_KEYTYPE_SIGN);
+				br_ssl_server_set_trust_anchor_names_alt(&lsc, ta, 1);
+				br_ssl_engine_set_default_rsavrfy(se);
+				br_ssl_engine_set_ecdsa(se,
+					br_ecdsa_vrfy_asn1_get_default());
+				br_ssl_engine_set_x509(se, &lsk.vtable);
+				br_ssl_engine_set_versions(ce, mode == 2 ? BR_TLS13
+					: BR_TLS12, mode == 2 ? BR_TLS13 : BR_TLS12);
+				br_ssl_engine_set_versions(se, mode == 2 ? BR_TLS13
+					: BR_TLS12, mode == 2 ? BR_TLS13 : BR_TLS12);
+				br_ssl_engine_set_suites(ce, &suites[mode], 1);
+				br_ssl_engine_set_suites(se, &suites[mode], 1);
+				br_ssl_engine_set_buffer(ce, ib1, sizeof ib1, 1);
+				br_ssl_engine_set_buffer(se, ib2, sizeof ib2, 1);
+				ce->rng_os_rand_done = 1;
+				se->rng_os_rand_done = 1;
+				memset(sd, 0, sizeof sd);
+				sd[0] = (unsigned char)(mode * 8 + uu * 2 + issuer + 1);
+				br_ssl_engine_inject_entropy(ce, sd, 32);
+				sd[2] = 77;
+				br_ssl_engine_inject_entropy(se, sd, 32);
+				br_ssl_client_reset(&lcc, "localhost", 0);
+				br_ssl_server_reset(&lsc);
+
+				got = loop_pump(ce, se);
+				/* it works when the key may sign (any mode), or when it
+				   may agree on a key and the server uses static ECDH
+				   (mode 1): ECDHE needs a signature, TLS 1.3 too */
+				ok = (usages[uu] & BR_KEYTYPE_SIGN) != 0 || mode == 1;
+				if (ok) {
+					H13_CHECK(br_ssl_engine_last_error(ce) == 0
+						&& br_ssl_engine_last_error(se) == 0
+						&& got == 2, "mtlsec: authenticated");
+				} else {
+					H13_CHECK(got != 2
+						&& br_ssl_engine_last_error(se) != 0,
+						"mtlsec: refused");
+				}
+			}
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * The system seeder: it has a name, it seeds a generator, and two
+ * generators seeded by it do not give the same output.
+ */
+static void
+test_SYSRNG(void)
+{
+	br_prng_seeder seeder;
+	const char *name = NULL;
+	br_hmac_drbg_context r1, r2;
+	unsigned char b1[32], b2[32];
+
+	printf("Test the system seeder: ");
+	fflush(stdout);
+	seeder = br_prng_seeder_system(&name);
+	H13_CHECK(seeder != NULL && name != NULL && name[0] != 0,
+		"sysrng: a seeder and its name");
+	/* the name is optional */
+	H13_CHECK(br_prng_seeder_system(NULL) != NULL, "sysrng: no name asked");
+	br_hmac_drbg_init(&r1, &br_sha256_vtable, "a", 1);
+	br_hmac_drbg_init(&r2, &br_sha256_vtable, "a", 1);
+	H13_CHECK(seeder(&r1.vtable) == 1 && seeder(&r2.vtable) == 1,
+		"sysrng: seeding");
+	br_hmac_drbg_generate(&r1, b1, sizeof b1);
+	br_hmac_drbg_generate(&r2, b2, sizeof b2);
+	H13_CHECK(memcmp(b1, b2, sizeof b1) != 0, "sysrng: different seeds");
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
+ * TLS 1.2: renegotiation started by the client and by the server (the data
+ * still goes both ways after each), the refusals of br_ssl_engine_renegotiate()
+ * (an engine that forbids it, a failed one), and a client with a small
+ * buffer, which asks for a smaller maximum fragment length: the server
+ * lowers its own and the data goes through.
+ */
+static void
+test_TLS12_RENEGOTIATE(void)
+{
+	static br_ssl_client_context lcc;
+	static br_ssl_server_context lsc;
+	static br_x509_minimal_context lxc;
+	static br_x509_knownkey_context lkk;
+	static unsigned char ib1[BR_SSL_BUFSIZE_BIDI], ib2[BR_SSL_BUFSIZE_BIDI];
+	static const size_t small[] = { 2000, 3000, 5000, 9000 };
+	br_x509_decoder_context dc;
+	int round;
+
+	printf("Test TLS 1.2 renegotiation and fragment lengths: ");
+	fflush(stdout);
+	br_x509_decoder_init(&dc, NULL, NULL);
+	br_x509_decoder_push(&dc, EC_CHAIN[0].data, EC_CHAIN[0].data_len);
+	H13_CHECK(br_x509_decoder_last_error(&dc) == 0, "reneg: decode");
+	for (round = 0; round < 6; round ++) {
+		br_ssl_engine_context *ce, *se;
+		unsigned char sd[32];
+		static const uint16_t suite = 0xC02B;
+
+		br_ssl_client_init_full(&lcc, &lxc, NULL, 0);
+		br_ssl_server_init_full_ec(&lsc, EC_CHAIN, EC_CHAIN_LEN,
+			BR_KEYTYPE_EC, &EC_SKEY);
+		br_x509_knownkey_init_ec(&lkk, &br_x509_decoder_get_pkey(&dc)->key.ec,
+			BR_KEYTYPE_SIGN);
+		ce = &lcc.eng;
+		se = &lsc.eng;
+		br_ssl_engine_set_x509(ce, &lkk.vtable);
+		br_ssl_engine_set_versions(ce, BR_TLS12, BR_TLS12);
+		br_ssl_engine_set_versions(se, BR_TLS12, BR_TLS12);
+		br_ssl_engine_set_suites(ce, &suite, 1);
+		br_ssl_engine_set_suites(se, &suite, 1);
+		br_ssl_engine_set_buffer(ce, ib1, round >= 2 ? small[round - 2]
+			: sizeof ib1, 1);
+		br_ssl_engine_set_buffer(se, ib2, sizeof ib2, 1);
+		ce->rng_os_rand_done = 1;
+		se->rng_os_rand_done = 1;
+		memset(sd, 0, sizeof sd);
+		sd[0] = (unsigned char)(round + 1);
+		br_ssl_engine_inject_entropy(ce, sd, 32);
+		sd[2] = 77;
+		br_ssl_engine_inject_entropy(se, sd, 32);
+		br_ssl_client_reset(&lcc, "localhost", 0);
+		br_ssl_server_reset(&lsc);
+
+		H13_CHECK(loop_pump(ce, se) == 2
+			&& br_ssl_engine_last_error(ce) == 0
+			&& br_ssl_engine_last_error(se) == 0, "reneg: first handshake");
+		if (round >= 2) {
+			/* the buffer sizes of the client gave a smaller fragment */
+			H13_CHECK(se->max_frag_len < 16384,
+				"reneg: the server lowers the fragment length");
+			continue;
+		}
+		if (round == 0) {
+			/* the client asks, then the server asks */
+			H13_CHECK(br_ssl_engine_renegotiate(ce) == 1,
+				"reneg: the client asks");
+			H13_CHECK(loop_pump(ce, se) == 2
+				&& br_ssl_engine_last_error(ce) == 0
+				&& br_ssl_engine_last_error(se) == 0,
+				"reneg: client-initiated renegotiation");
+			H13_CHECK(br_ssl_engine_renegotiate(se) == 1,
+				"reneg: the server asks");
+			H13_CHECK(loop_pump(ce, se) == 2
+				&& br_ssl_engine_last_error(ce) == 0
+				&& br_ssl_engine_last_error(se) == 0,
+				"reneg: server-initiated renegotiation");
+		} else {
+			/* refusals: forbidden by the flags, and a closed engine */
+			br_ssl_engine_add_flags(ce, BR_OPT_NO_RENEGOTIATION);
+			H13_CHECK(br_ssl_engine_renegotiate(ce) == 0,
+				"reneg: forbidden by the flags");
+			br_ssl_engine_fail(se, BR_ERR_BAD_PARAM);
+			H13_CHECK(br_ssl_engine_renegotiate(se) == 0,
+				"reneg: not on a failed engine");
 		}
 	}
 	printf("done.\n");
@@ -13871,6 +15623,20 @@ static const struct {
 	STU(TLS13_REPLAY),
 	STU(TLS13_HRR),
 	STU(TLS13_LOOPBACK),
+	STU(TLS12_LOOPBACK),
+	STU(TLS12_MTLS),
+	STU(TLS13_RSA),
+	STU(MTLS_EC_USAGES),
+	STU(SYSRNG),
+	STU(TLS12_RENEGOTIATE),
+	STU(SSLIO),
+	STU(KEY_ENCODE),
+	STU(LRU_CACHE),
+	STU(EC_ALL_M15),
+	STU(RSA_COMPUTE),
+	STU(RSA_EXPONENTS),
+	STU(ECDSA_ASN1),
+	STU(TLS12_TAMPER),
 	STU(TLS13_SESSION),
 	STU(TLS13_HYBRID),
 	STU(TLS13_VERSIONS),
