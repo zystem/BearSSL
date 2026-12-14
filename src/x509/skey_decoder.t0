@@ -125,11 +125,6 @@ cc: set-ec-key ( curve xlen -- ) {
 	CTX->key.ec.xlen = xlen;
 }
 
-\ Set the private key (Ed25519): the 32 bytes of the seed are in key_data.
-cc: set-ed25519-key ( -- ) {
-	memcpy(CTX->key.ed25519.seed, CTX->key_data, 32);
-}
-
 \ Get the bit length for an integer (unsigned).
 : int-bit-length ( x -- bitlen )
 	0 swap
@@ -262,23 +257,13 @@ cc: set-ed25519-key ( -- ) {
 	\ The caller will close the sequence.
 	;
 
-\ Decode an Ed25519 private key (RFC 8410): the contents of the OCTET STRING
-\ of the PKCS#8 object are an OCTET STRING with the 32 bytes of the seed.
-: decode-Ed25519 ( lim -- lim )
-	read-tag 0x04 check-tag-primitive
-	read-length-open-elt
-	dup 32 = ifnot ERR_X509_UNSUPPORTED fail then
-	addr-key_data read-blob
-	set-ed25519-key ;
-
 \ Decode a PKCS#8 object. The version and the tag for the AlgorithmIdentifier
 \ structure have already been read. This function returns the key type.
 : decode-PKCS8-next ( lim -- lim keytype )
 	\ Decode the AlgorithmIdentifier.
 	read-length-open-elt
 	read-OID ifnot ERR_X509_UNSUPPORTED fail then
-	{ ; is-rsa curve is-ed }
-	0 >is-ed
+	{ ; is-rsa curve }
 	choice
 		rsaEncryption eqOID uf
 			\ RSA private key. We ignore the parameters.
@@ -291,12 +276,6 @@ cc: set-ed25519-key ( -- ) {
 			dup if read-curve-ID else 0 then >curve
 		enduf
 
-		\ Ed25519 (RFC 8410): the parameters are absent (close-elt
-		\ refuses anything left in the AlgorithmIdentifier).
-		id-Ed25519 eqOID uf
-			-1 >is-ed
-		enduf
-
 		ERR_X509_UNSUPPORTED fail
 	endchoice
 	close-elt
@@ -304,14 +283,10 @@ cc: set-ed25519-key ( -- ) {
 	\ Open private key value and decode it.
 	read-tag 0x04 check-tag-primitive
 	read-length-open-elt
-	is-ed if
-		decode-Ed25519
+	is-rsa if
+		decode-RSA
 	else
-		is-rsa if
-			decode-RSA
-		else
-			curve decode-EC
-		then
+		curve decode-EC
 	then
 	close-elt
 
@@ -319,11 +294,7 @@ cc: set-ed25519-key ( -- ) {
 	skip-remaining
 
 	\ Return the key type.
-	is-ed if
-		KEYTYPE_ED25519
-	else
-		is-rsa if KEYTYPE_RSA else KEYTYPE_EC then
-	then
+	is-rsa if KEYTYPE_RSA else KEYTYPE_EC then
 	;
 
 \ Decode a private key.

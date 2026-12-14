@@ -130,12 +130,6 @@ cc: copy-ec-pkey ( curve qlen -- ) {
 	CTX->pkey.key.ec.qlen = qlen;
 }
 
-\ Copy the public key (Ed25519) to the permanent buffer.
-cc: copy-ed25519-pkey ( -- ) {
-	CTX->pkey.key_type = BR_KEYTYPE_ED25519;
-	memcpy(CTX->pkey.key.ed25519.key, CTX->pkey_data, 32);
-}
-
 \ Extensions with specific processing.
 OID: basicConstraints    2.5.29.19
 
@@ -240,16 +234,6 @@ OID: basicConstraints    2.5.29.19
 			then
 			read-blob
 			curve qlen copy-ec-pkey
-		enduf
-
-		\ Ed25519 public key (RFC 8410): no parameters, and the BIT
-		\ STRING is the 32 bytes of the key.
-		id-Ed25519 eqOID uf
-			close-elt
-			read-bits-open
-			dup 32 = ifnot ERR_X509_UNSUPPORTED fail then
-			addr-len-pkey_data drop read-blob
-			copy-ed25519-pkey
 		enduf
 		ERR_X509_UNSUPPORTED fail
 	endchoice

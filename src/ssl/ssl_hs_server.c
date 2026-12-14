@@ -448,7 +448,7 @@ verify_CV_sig(br_ssl_server_context *ctx, size_t sig_len)
 		{
 			return BR_ERR_BAD_SIGNATURE;
 		}
-	} else if (pk->key_type == BR_KEYTYPE_EC) {
+	} else {
 		if (ctx->eng.iecdsa == 0) {
 			return BR_ERR_BAD_SIGNATURE;
 		}
@@ -458,10 +458,6 @@ verify_CV_sig(br_ssl_server_context *ctx, size_t sig_len)
 		{
 			return BR_ERR_BAD_SIGNATURE;
 		}
-	} else {
-		/* another key type (Ed25519): no signature of that type is
-		   verified in TLS 1.2 (yet) */
-		return BR_ERR_BAD_SIGNATURE;
 	}
 	return 0;
 }

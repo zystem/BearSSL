@@ -27,7 +27,7 @@ BearSSL has a session cache for TLS 1.2 on the server. A TLS 1.3 ticket is a ran
 ## What is not here, and why
 
 - **0-RTT**: it needs anti-replay state; the plan excluded it.
-- **Ed25519**: the signature code (`br_ed25519_i31_*`) and the keys in X.509 are there (2026-12-14); the handshake does not use them yet, and a certificate signed by an Ed25519 issuer is refused (the signature follows the signed data, so the data would have to be kept).
+- **Ed25519**: not implemented. It was written and tried on 2026-12-14 (signature code on the `i31` big integers, keys in X.509, TLS 1.3 in both roles; interop with OpenSSL, GnuTLS and Go passed) and removed again, because of the code size for a small client: in a default client on x86-64 (`-Os`, code only) it added 7.2 KB with the `i31` code and 11.2 KB with the field code of Curve25519 (`m31`; the default X25519 code is `m64`, so `m31` was extra), and the `m31` version was not faster (about 1.1 ms to sign and to verify). Nobody that uses this library asked for it (checked with two projects on 2026-12-14); X.509 certificates are ECDSA or RSA.
 - **TLS 1.3 only build** (a compile switch that drops TLS 1.2 or TLS 1.3 code): not done; the TLS 1.3 code is in every build, about 12 % of a minimal client or server (see [testing](testing.md)).
 
 ## How the code was checked

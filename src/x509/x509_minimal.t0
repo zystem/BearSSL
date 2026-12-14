@@ -822,12 +822,6 @@ cc: copy-ee-ec-pkey ( curve qlen -- ) {
 	CTX->pkey.key.ec.qlen = qlen;
 }
 
-\ Copy the EE public key to the permanent buffer (Ed25519).
-cc: copy-ee-ed25519-pkey ( -- ) {
-	CTX->pkey.key_type = BR_KEYTYPE_ED25519;
-	memcpy(CTX->pkey.key.ed25519.key, CTX->pkey_data, 32);
-}
-
 \ Check whether the current certificate (EE) is directly trusted.
 cc: check-direct-trust ( -- ) {
 	size_t u;
@@ -871,14 +865,6 @@ cc: check-direct-trust ( -- ) {
 				|| memcmp(CTX->pkey.key.ec.q,
 					ta->pkey.key.ec.q,
 					ta->pkey.key.ec.qlen) != 0)
-			{
-				continue;
-			}
-			break;
-
-		case BR_KEYTYPE_ED25519:
-			if (memcmp(CTX->pkey.key.ed25519.key,
-				ta->pkey.key.ed25519.key, 32) != 0)
 			{
 				continue;
 			}
@@ -1301,16 +1287,6 @@ OID: subjectInfoAccess             1.3.6.1.5.5.7.1.11
 			KEYTYPE_EC >pkey-type
 		enduf
 
-		\ Ed25519 public key (RFC 8410): no parameters, and the BIT
-		\ STRING is the 32 bytes of the key.
-		id-Ed25519 eqOID uf
-			close-elt
-			read-bits-open
-			dup 32 = ifnot ERR_X509_UNSUPPORTED fail then
-			addr-len-pkey_data drop read-blob
-			KEYTYPE_ED25519 >pkey-type
-		enduf
-
 		\ Not a recognised public key type.
 		ERR_X509_UNSUPPORTED fail
 	endchoice
@@ -1323,7 +1299,6 @@ OID: subjectInfoAccess             1.3.6.1.5.5.7.1.11
 		pkey-type case
 			KEYTYPE_RSA of nlen elen copy-ee-rsa-pkey endof
 			KEYTYPE_EC of curve qlen copy-ee-ec-pkey endof
-			KEYTYPE_ED25519 of copy-ee-ed25519-pkey endof
 			ERR_X509_UNSUPPORTED fail
 		endcase
 	else
