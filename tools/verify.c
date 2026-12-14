@@ -108,35 +108,6 @@ print_rsa(const br_rsa_public_key *pk, int print_text, int print_C)
 }
 
 static void
-print_ed25519(const br_ed25519_public_key *pk, int print_text, int print_C)
-{
-	size_t u;
-
-	if (print_text) {
-		printf("Key = ");
-		for (u = 0; u < sizeof pk->key; u ++) {
-			printf("%02X", pk->key[u]);
-		}
-		printf("\n");
-	}
-	if (print_C) {
-		printf("\nstatic const unsigned char ED25519_KEY[] = {");
-		for (u = 0; u < sizeof pk->key; u ++) {
-			if (u != 0) {
-				printf(",");
-			}
-			if (u % 12 == 0) {
-				printf("\n\t");
-			} else {
-				printf(" ");
-			}
-			printf("0x%02X", pk->key[u]);
-		}
-		printf("\n};\n");
-	}
-}
-
-static void
 print_ec(const br_ec_public_key *pk, int print_text, int print_C)
 {
 	if (print_text) {
@@ -358,12 +329,6 @@ do_verify(int argc, char *argv[])
 					ec_curve_name(pk->key.ec.curve));
 			}
 			print_ec(&pk->key.ec, print_text, print_C);
-			break;
-		case BR_KEYTYPE_ED25519:
-			if (verbose) {
-				fprintf(stderr, "Key type: Ed25519\n");
-			}
-			print_ed25519(&pk->key.ed25519, print_text, print_C);
 			break;
 		default:
 			if (verbose) {

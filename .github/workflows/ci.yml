@@ -222,13 +222,6 @@ jobs:
         run: python3 -I test/mlkem_ct.py -o mlkem_ct.xml
       - name: ML-KEM-768 against the NIST ACVP vectors (JUnit XML)
         run: python3 -I test/mlkem_acvp.py --fetch -o mlkem_acvp.xml
-      - name: Ed25519 constant time under Valgrind (JUnit XML)
-        run: python3 -I test/ed25519_ct.py -o ed25519_ct.xml
-      - name: Ed25519 against OpenSSL, random inputs (JUnit XML)
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ed25519"
-          "$RUNNER_TEMP/ed25519/bin/pip" -q install cryptography==43.0.3
-          "$RUNNER_TEMP/ed25519/bin/python" -I test/ed25519_cross.py -o ed25519_cross.xml
 
   # the SBOM that the release will carry (made the same way as in release.yml) against the validator
   # of the SPDX project, with two controls that it must refuse

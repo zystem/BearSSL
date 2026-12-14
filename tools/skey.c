@@ -242,29 +242,6 @@ print_RSA_error:
 }
 
 static int
-print_ed25519(const br_ed25519_private_key *sk, outspec *os)
-{
-	unsigned char pub[32];
-
-	br_ed25519_i31_pubkey(pub, sk->seed);
-	if (os->print_text) {
-		print_int_text("seed", sk->seed, sizeof sk->seed);
-		print_int_text("public", pub, sizeof pub);
-	}
-	if (os->print_C) {
-		print_int_C("ED25519_SEED", sk->seed, sizeof sk->seed);
-	}
-	if (os->rawder != NULL || os->rawpem != NULL
-		|| os->pk8der != NULL || os->pk8pem != NULL)
-	{
-		fprintf(stderr,
-			"ERROR: cannot re-encode (Ed25519 keys are not written)\n");
-		return 0;
-	}
-	return 1;
-}
-
-static int
 print_ec(const br_ec_private_key *sk, outspec *os)
 {
 	br_ec_public_key pk;
@@ -519,11 +496,6 @@ decode_key(const unsigned char *buf, size_t len, outspec *os)
 		printf("EC key (curve = %d: %s)\n",
 			ek->curve, ec_curve_name(ek->curve));
 		ret = print_ec(ek, os);
-		break;
-
-	case BR_KEYTYPE_ED25519:
-		printf("Ed25519 key\n");
-		ret = print_ed25519(br_skey_decoder_get_ed25519(&dc), os);
 		break;
 
 	default:
