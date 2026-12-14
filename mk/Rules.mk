@@ -58,6 +58,7 @@ OBJ = $(OBJSETTINGS) \
  $(OBJDIR)$Pecdsa_i31_vrfy_asn1$O \
  $(OBJDIR)$Pecdsa_i31_vrfy_raw$O \
  $(OBJDIR)$Pecdsa_rta$O \
+ $(OBJDIR)$Ped25519_i31$O \
  $(OBJDIR)$Pdig_oid$O \
  $(OBJDIR)$Pdig_size$O \
  $(OBJDIR)$Pghash_ctmul$O \
@@ -547,6 +548,9 @@ $(OBJDIR)$Pecdsa_i31_vrfy_raw$O: src$Pec$Pecdsa_i31_vrfy_raw.c $(HEADERSPRIV) $(
 
 $(OBJDIR)$Pecdsa_rta$O: src$Pec$Pecdsa_rta.c $(HEADERSPRIV) $(OBJSETTINGS)
 	$(CC) $(CFLAGS) $(INCFLAGS) $(CCOUT)$(OBJDIR)$Pecdsa_rta$O src$Pec$Pecdsa_rta.c
+
+$(OBJDIR)$Ped25519_i31$O: src$Pec$Ped25519_i31.c $(HEADERSPRIV) $(OBJSETTINGS)
+	$(CC) $(CFLAGS) $(INCFLAGS) $(CCOUT)$(OBJDIR)$Ped25519_i31$O src$Pec$Ped25519_i31.c
 
 $(OBJDIR)$Pdig_oid$O: src$Phash$Pdig_oid.c $(HEADERSPRIV) $(OBJSETTINGS)
 	$(CC) $(CFLAGS) $(INCFLAGS) $(CCOUT)$(OBJDIR)$Pdig_oid$O src$Phash$Pdig_oid.c
