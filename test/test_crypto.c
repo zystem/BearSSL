@@ -13730,7 +13730,7 @@ test_ED25519(void)
 	printf("Ed25519: ");
 	fflush(stdout);
 	for (u = 0; u < sizeof kat / sizeof kat[0]; u ++) {
-		unsigned char seed[32], pub[32], msg[64], sig[64], tmp[64], bad[64];
+		unsigned char seed[32], pub[32], msg[65], sig[64], tmp[65], bad[64];
 		size_t mlen;
 
 		hextobin(seed, kat[u].seed);
