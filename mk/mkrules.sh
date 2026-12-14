@@ -107,6 +107,7 @@ coresrc=" \
 	src/ec/ecdsa_i31_vrfy_asn1.c \
 	src/ec/ecdsa_i31_vrfy_raw.c \
 	src/ec/ecdsa_rta.c \
+	src/ec/ed25519_i31.c \
 	src/hash/dig_oid.c \
 	src/hash/dig_size.c \
 	src/hash/ghash_ctmul.c \

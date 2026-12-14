@@ -13686,6 +13686,176 @@ test_alerts_extensions(void)
 #undef NEW_PAIR
 }
 
+/*
+ * Ed25519: the vectors of RFC 8032 (section 7.1), then signatures that
+ * must be refused.
+ */
+static void
+test_ED25519(void)
+{
+	static const struct {
+		const char *seed, *pub, *msg, *sig;
+	} kat[] = {
+		{ "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+		  "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+		  "",
+		  "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+		  "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b" },
+		{ "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+		  "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+		  "72",
+		  "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+		  "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00" },
+		{ "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+		  "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+		  "af82",
+		  "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
+		  "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a" },
+		{ "833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42",
+		  "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+		  "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
+		  "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+		  "dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b589"
+		  "09351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17ad9bef1177331a704" }
+	};
+	/* the group order L, little-endian */
+	static const unsigned char order_l[32] = {
+		0xED, 0xD3, 0xF5, 0x5C, 0x1A, 0x63, 0x12, 0x58,
+		0xD6, 0x9C, 0xF7, 0xA2, 0xDE, 0xF9, 0xDE, 0x14,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10
+	};
+	size_t u, v;
+
+	printf("Ed25519: ");
+	fflush(stdout);
+	for (u = 0; u < sizeof kat / sizeof kat[0]; u ++) {
+		unsigned char seed[32], pub[32], msg[64], sig[64], tmp[64], bad[64];
+		size_t mlen;
+
+		hextobin(seed, kat[u].seed);
+		hextobin(pub, kat[u].pub);
+		mlen = hextobin(msg, kat[u].msg);
+		hextobin(sig, kat[u].sig);
+		br_ed25519_i31_pubkey(tmp, seed);
+		check_equals("Ed25519 public key", tmp, pub, 32);
+		br_ed25519_i31_sign(tmp, seed, msg, mlen);
+		check_equals("Ed25519 signature", tmp, sig, 64);
+		if (br_ed25519_i31_verify(pub, msg, mlen, sig) != 1) {
+			fprintf(stderr, "Ed25519: valid signature refused\n");
+			exit(EXIT_FAILURE);
+		}
+		/* each bit of the signature, of the key and of the message */
+		for (v = 0; v < 64 * 8; v ++) {
+			memcpy(bad, sig, 64);
+			bad[v >> 3] ^= (unsigned char)(1 << (v & 7));
+			if (br_ed25519_i31_verify(pub, msg, mlen, bad) != 0) {
+				fprintf(stderr, "Ed25519: bad signature taken\n");
+				exit(EXIT_FAILURE);
+			}
+		}
+		for (v = 0; v < 32 * 8; v ++) {
+			memcpy(bad, pub, 32);
+			bad[v >> 3] ^= (unsigned char)(1 << (v & 7));
+			if (br_ed25519_i31_verify(bad, msg, mlen, sig) != 0) {
+				fprintf(stderr, "Ed25519: bad key taken\n");
+				exit(EXIT_FAILURE);
+			}
+		}
+		if (mlen > 0) {
+			memcpy(tmp, msg, mlen);
+			tmp[0] ^= 1;
+			if (br_ed25519_i31_verify(pub, tmp, mlen, sig) != 0) {
+				fprintf(stderr, "Ed25519: bad message taken\n");
+				exit(EXIT_FAILURE);
+			}
+		}
+		if (br_ed25519_i31_verify(pub, msg, mlen + 1, sig) != 0) {
+			fprintf(stderr, "Ed25519: longer message taken\n");
+			exit(EXIT_FAILURE);
+		}
+		/* S + L is the same number modulo L, but it is refused */
+		{
+			unsigned carry = 0;
+			size_t i;
+
+			memcpy(bad, sig, 64);
+			for (i = 0; i < 32; i ++) {
+				unsigned x = bad[32 + i] + order_l[i] + carry;
+
+				bad[32 + i] = (unsigned char)x;
+				carry = x >> 8;
+			}
+			if (carry == 0
+				&& br_ed25519_i31_verify(pub, msg, mlen, bad) != 0)
+			{
+				fprintf(stderr, "Ed25519: S + L taken\n");
+				exit(EXIT_FAILURE);
+			}
+		}
+	}
+
+	/* keys that are not points, or not canonical */
+	{
+		unsigned char pub[32], sig[64], msg[1];
+		static const unsigned char y_ge_p[32] = {
+			/* y = p + 3: the same point as y = 3, written in a way that
+			   is not canonical */
+			0xF0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+			0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+			0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+			0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F
+		};
+		static const unsigned char y_two[32] = { 2 };  /* no x for y = 2 */
+		static const unsigned char x_zero_sign[32] = {
+			/* y = 1 (x = 0) with the sign bit set */
+			1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80
+		};
+
+		hextobin(sig, kat[0].sig);
+		msg[0] = 0;
+		memcpy(pub, y_ge_p, 32);
+		if (br_ed25519_i31_verify(pub, msg, 0, sig) != 0) {
+			fprintf(stderr, "Ed25519: key with y >= p taken\n");
+			exit(EXIT_FAILURE);
+		}
+		memcpy(pub, y_two, 32);
+		if (br_ed25519_i31_verify(pub, msg, 0, sig) != 0) {
+			fprintf(stderr, "Ed25519: key that is not a point taken\n");
+			exit(EXIT_FAILURE);
+		}
+		memcpy(pub, x_zero_sign, 32);
+		if (br_ed25519_i31_verify(pub, msg, 0, sig) != 0) {
+			fprintf(stderr, "Ed25519: key with x = 0 and a sign taken\n");
+			exit(EXIT_FAILURE);
+		}
+	}
+
+	/* the same key and message always give the same signature, and a
+	   long message works */
+	{
+		unsigned char seed[32], pub[32], msg[1000], s1[64], s2[64];
+
+		for (u = 0; u < sizeof seed; u ++) {
+			seed[u] = (unsigned char)(u * 7 + 1);
+		}
+		for (u = 0; u < sizeof msg; u ++) {
+			msg[u] = (unsigned char)(u * 13 + 5);
+		}
+		br_ed25519_i31_pubkey(pub, seed);
+		br_ed25519_i31_sign(s1, seed, msg, sizeof msg);
+		br_ed25519_i31_sign(s2, seed, msg, sizeof msg);
+		check_equals("Ed25519 deterministic", s1, s2, 64);
+		if (br_ed25519_i31_verify(pub, msg, sizeof msg, s1) != 1) {
+			fprintf(stderr, "Ed25519: long message refused\n");
+			exit(EXIT_FAILURE);
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
 static void
 test_TLS13_ALERTS(void)
 {
@@ -13880,6 +14050,7 @@ static const struct {
 	STU(TLS13_TAMPER),
 	STU(TLS13_CACHE),
 	STU(TLS13_ALERTS),
+	STU(ED25519),
 	STU(SHAKE),
 	STU(HMAC_DRBG),
 	STU(AESCTR_DRBG),
