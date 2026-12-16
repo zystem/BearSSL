@@ -13,16 +13,5 @@
   "ecdh_secp521r1_ecpoint_test.json": {
    "refused": "compressed points are not supported: the public point must be uncompressed"
   }
- },
- "known_failures": {
-  "x25519_test.json": {
-   "m62": {
-    "tcIds": [
-     115,
-     116
-    ],
-    "reason": "br_ec_c25519_m62 computes a wrong value for two twist points whose shared secret is tiny (the value before the final reduction is 2^249): found 2026-12-17, not yet investigated; m62 is not used by br_ec_get_default()"
-   }
-  }
  }
 }
