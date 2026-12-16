@@ -12286,6 +12286,222 @@ test_ECDSA_ASN1(void)
 }
 
 /*
+ * Strict inputs (vectors of Wycheproof that BearSSL used to accept): a GCM
+ * context reset with an IV of length 0 never accepts a tag; an ECDSA "raw"
+ * signature must have the length of two times the curve order; an ECDSA
+ * "asn1" signature must be DER with no deviation.
+ */
+
+/* An INTEGER of a 32-byte value: minimal, positive; 'extra0' puts a useless
+   0 in front, 'nopad' leaves out the 0 that a top bit set needs. Returns the
+   length written. */
+static size_t
+strict_int(unsigned char *o, const unsigned char *v, int extra0, int nopad)
+{
+	size_t n = 32, k = 0;
+
+	while (n > 1 && *v == 0) {
+		v ++;
+		n --;
+	}
+	o[k ++] = 0x02;
+	o[k ++] = 0;
+	if (extra0 || ((v[0] & 0x80) != 0 && !nopad)) {
+		o[k ++] = 0;
+	}
+	memcpy(o + k, v, n);
+	k += n;
+	o[1] = (unsigned char)(k - 2);
+	return k;
+}
+
+static size_t
+strict_der(unsigned char *out, const unsigned char *r, const unsigned char *s,
+	int rextra0, int rnopad, int sextra0, int long_form)
+{
+	unsigned char body[100];
+	size_t k, h = 0;
+
+	k = strict_int(body, r, rextra0, rnopad);
+	k += strict_int(body + k, s, sextra0, 0);
+	out[h ++] = 0x30;
+	if (long_form) {
+		out[h ++] = 0x81;
+	}
+	out[h ++] = (unsigned char)k;
+	memcpy(out + h, body, k);
+	return h + k;
+}
+
+static void
+test_STRICT_INPUTS(void)
+{
+	static const unsigned char key[16] = { 0 };
+	static const unsigned char iv12[12] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+	br_aes_ct_ctr_keys bc;
+	br_gcm_context gc;
+	unsigned char tag[16], zero[16], pt[16];
+	int k;
+
+	printf("Test strict inputs (GCM IV, ECDSA formats): ");
+	fflush(stdout);
+
+	/* GCM: an IV of length 0 is refused */
+	br_aes_ct_ctr_init(&bc, key, sizeof key);
+	br_gcm_init(&gc, &bc.vtable, br_ghash_ctmul);
+	memset(zero, 0, sizeof zero);
+	memset(pt, 0x55, sizeof pt);
+	br_gcm_reset(&gc, iv12, 0);
+	br_gcm_aad_inject(&gc, "a", 1);
+	br_gcm_flip(&gc);
+	br_gcm_run(&gc, 1, pt, sizeof pt);
+	memset(tag, 0xAA, sizeof tag);
+	br_gcm_get_tag(&gc, tag);
+	H13_CHECK(!memcmp(tag, zero, 16), "gcm: the tag with no IV is zero");
+	H13_CHECK(br_gcm_check_tag(&gc, zero) == 0, "gcm: zero tag refused");
+	H13_CHECK(br_gcm_check_tag_trunc(&gc, zero, 4) == 0, "gcm: trunc refused");
+	/* the same context with a good IV works again */
+	br_gcm_reset(&gc, iv12, 12);
+	br_gcm_flip(&gc);
+	br_gcm_run(&gc, 1, pt, sizeof pt);
+	br_gcm_get_tag(&gc, tag);
+	H13_CHECK(memcmp(tag, zero, 16) != 0, "gcm: a tag with a good IV");
+	br_gcm_reset(&gc, iv12, 12);
+	br_gcm_flip(&gc);
+	br_gcm_run(&gc, 0, pt, sizeof pt);
+	H13_CHECK(br_gcm_check_tag(&gc, tag) == 1, "gcm: good IV, good tag");
+
+	/* ECDSA, P-256, the i31 and the i15 code */
+	for (k = 0; k < 2; k ++) {
+		const br_ec_impl *impl = k ? &br_ec_all_m15 : &br_ec_all_m31;
+		br_ec_public_key pk;
+		unsigned char pkbuf[BR_EC_KBUF_PUB_MAX_SIZE];
+		unsigned char hash[32], sig[200], bad[200], r[32], s[32];
+		size_t sl, i, n;
+		int seen_short = 0;
+		br_sha256_context hc;
+
+		H13_CHECK(br_ec_compute_pub(impl, &pk, pkbuf, &EC_SKEY) > 0,
+			"ecdsa: public key");
+		/* find a message whose signature has an r that starts with 0,
+		   so that its DER encoding has a shorter integer */
+		for (i = 0; i < 20000; i ++) {
+			unsigned char msg[4];
+
+			msg[0] = (unsigned char)i;
+			msg[1] = (unsigned char)(i >> 8);
+			msg[2] = 0;
+			msg[3] = 1;
+			br_sha256_init(&hc);
+			br_sha256_update(&hc, msg, 4);
+			br_sha256_out(&hc, hash);
+			sl = (k ? br_ecdsa_i15_sign_raw : br_ecdsa_i31_sign_raw)(
+				impl, &br_sha256_vtable, hash, &EC_SKEY, sig);
+			H13_CHECK(sl == 64, "ecdsa: raw signature length");
+			if (sig[0] == 0) {
+				seen_short = 1;
+				break;
+			}
+		}
+		H13_CHECK(seen_short, "ecdsa: a signature with a short r");
+		memcpy(r, sig, 32);
+		memcpy(s, sig + 32, 32);
+		/* raw: exactly 64 bytes */
+#define VRAW(p, n) ((k ? br_ecdsa_i15_vrfy_raw : br_ecdsa_i31_vrfy_raw)( \
+			impl, hash, 32, &pk, (p), (n)))
+#define VASN(p, n) ((k ? br_ecdsa_i15_vrfy_asn1 : br_ecdsa_i31_vrfy_asn1)( \
+			impl, hash, 32, &pk, (p), (n)))
+		H13_CHECK(VRAW(sig, 64) == 1, "ecdsa: raw accepted");
+		/* each half with a leading 0 (66 bytes), or one byte less */
+		memset(bad, 0, sizeof bad);
+		memcpy(bad + 1, r, 32);
+		memcpy(bad + 34, s, 32);
+		H13_CHECK(VRAW(bad, 66) == 0, "ecdsa: raw of 66 bytes refused");
+		H13_CHECK(VRAW(sig + 1, 62) == 0, "ecdsa: raw of 62 bytes refused");
+		H13_CHECK(VRAW(sig, 2) == 0, "ecdsa: raw of 2 bytes refused");
+		H13_CHECK(VRAW(sig, 0) == 0, "ecdsa: raw of 0 bytes refused");
+		/* asn1: the signature in DER, which is shorter than the raw one
+		   for this r, is accepted */
+		n = strict_der(bad, r, s, 0, 0, 0, 0);
+		H13_CHECK(VASN(bad, n) == 1, "ecdsa: DER accepted");
+		H13_CHECK(br_ecdsa_asn1_to_raw(memcpy(sig, bad, n), n) > 0,
+			"ecdsa: DER converted");
+		/* deviations from DER are refused */
+		n = strict_der(bad, r, s, 1, 0, 0, 0);
+		H13_CHECK(VASN(bad, n) == 0, "ecdsa: useless 0 before r");
+		n = strict_der(bad, r, s, 0, 0, 1, 0);
+		H13_CHECK(VASN(bad, n) == 0, "ecdsa: useless 0 before s");
+		n = strict_der(bad, r, s, 0, 0, 0, 1);
+		H13_CHECK(VASN(bad, n) == 0, "ecdsa: long form of a short length");
+		/* a signature whose s has its top bit set needs the 0 */
+		for (i = 0; i < 20000; i ++) {
+			unsigned char msg[4];
+
+			msg[0] = (unsigned char)i;
+			msg[1] = (unsigned char)(i >> 8);
+			msg[2] = 0;
+			msg[3] = 2;
+			br_sha256_init(&hc);
+			br_sha256_update(&hc, msg, 4);
+			br_sha256_out(&hc, hash);
+			(k ? br_ecdsa_i15_sign_raw : br_ecdsa_i31_sign_raw)(
+				impl, &br_sha256_vtable, hash, &EC_SKEY, sig);
+			if ((sig[0] & 0x80) != 0) {
+				break;
+			}
+		}
+		H13_CHECK((sig[0] & 0x80) != 0, "ecdsa: an r with the top bit");
+		memcpy(r, sig, 32);
+		memcpy(s, sig + 32, 32);
+		n = strict_der(bad, r, s, 0, 0, 0, 0);
+		H13_CHECK(VASN(bad, n) == 1, "ecdsa: DER with the 0 accepted");
+		n = strict_der(bad, r, s, 0, 1, 0, 0);
+		H13_CHECK(VASN(bad, n) == 0, "ecdsa: negative r refused");
+#undef VRAW
+#undef VASN
+	}
+	/* X25519: the functions do not refuse a point of small order; the
+	   shared secret is then all zeros and the caller must check it */
+	{
+		const br_ec_impl *xi[6];
+		size_t u, nx = 0;
+		static const unsigned char ones[32] = { 1 };
+
+		xi[nx ++] = &br_ec_c25519_i15;
+		xi[nx ++] = &br_ec_c25519_i31;
+		xi[nx ++] = &br_ec_c25519_m15;
+		xi[nx ++] = &br_ec_c25519_m31;
+		if (br_ec_c25519_m62_get() != NULL) {
+			xi[nx ++] = br_ec_c25519_m62_get();
+		}
+		if (br_ec_c25519_m64_get() != NULL) {
+			xi[nx ++] = br_ec_c25519_m64_get();
+		}
+		for (u = 0; u < nx; u ++) {
+			unsigned char pt[32], sk[32], zr[32];
+			int w;
+
+			memset(zr, 0, sizeof zr);
+			memset(sk, 0x42, sizeof sk);
+			/* u = 0 and u = 1 are points of small order */
+			for (w = 0; w < 2; w ++) {
+				memset(pt, 0, sizeof pt);
+				if (w) {
+					memcpy(pt, ones, 32);
+				}
+				H13_CHECK(xi[u]->mul(pt, 32, sk, 32,
+					BR_EC_curve25519) == 1,
+					"x25519: a small-order point is not refused");
+				H13_CHECK(!memcmp(pt, zr, 32),
+					"x25519: the result is all zeros");
+			}
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
+/*
  * A record that was changed in transit is refused, whatever the record
  * layer: the first byte, a byte in the middle and the last byte of the
  * record (the padding of CBC, the tag of the AEAD modes) are changed one at
@@ -15636,6 +15852,7 @@ static const struct {
 	STU(RSA_COMPUTE),
 	STU(RSA_EXPONENTS),
 	STU(ECDSA_ASN1),
+	STU(STRICT_INPUTS),
 	STU(TLS12_TAMPER),
 	STU(TLS13_SESSION),
 	STU(TLS13_HYBRID),

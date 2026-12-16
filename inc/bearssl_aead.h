@@ -364,6 +364,7 @@ typedef struct {
 	unsigned char buf[16];
 	unsigned char y[16];
 	uint32_t j0_2, jc;
+	uint32_t no_iv;
 	uint64_t count_aad, count_ctr;
 #endif
 } br_gcm_context;
@@ -399,6 +400,10 @@ void br_gcm_init(br_gcm_context *ctx,
  * values are not repeated for the same encryption key. IV can have
  * arbitrary length (up to 2^64-1 bits), but the "normal" length is
  * 96 bits (12 bytes).
+ * An IV of length 0 is not valid (NIST SP 800-38D). This function
+ * cannot report an error, so a context reset with it never accepts a
+ * tag (`br_gcm_check_tag()` returns 0) and `br_gcm_get_tag()` gives an
+ * all-zero tag: do not use such a context.
  *
  * \param ctx   GCM context structure.
  * \param iv    GCM nonce to use.

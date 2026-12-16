@@ -83,7 +83,13 @@ br_gcm_reset(br_gcm_context *ctx, const void *iv, size_t len)
 	 * If the provided nonce has any other length, then it is hashed
 	 * (with GHASH) into a 16-byte value that will be the IV for CTR
 	 * (both 12-byte IV and 32-bit counter).
+	 *
+	 * An IV of length 0 is not valid (NIST SP 800-38D: at least one
+	 * bit). This function cannot report an error, so the context
+	 * remembers it: the tag is then never accepted (see
+	 * br_gcm_check_tag_trunc()) and is all zeros (br_gcm_get_tag()).
 	 */
+	ctx->no_iv = -(uint32_t)(len == 0);
 	if (len == 12) {
 		memcpy(ctx->j0_1, iv, 12);
 		ctx->j0_2 = 1;
@@ -261,6 +267,13 @@ br_gcm_get_tag(br_gcm_context *ctx, void *tag)
 	 */
 	memcpy(tag, ctx->y, 16);
 	(*ctx->bctx)->run(ctx->bctx, ctx->j0_1, ctx->j0_2, tag, 16);
+
+	/*
+	 * No valid IV (length 0): the tag is all zeros.
+	 */
+	if (ctx->no_iv != 0) {
+		memset(tag, 0, 16);
+	}
 }
 
 /* see bearssl_aead.h */
@@ -286,7 +299,7 @@ br_gcm_check_tag_trunc(br_gcm_context *ctx, const void *tag, size_t len)
 	for (u = 0; u < len; u ++) {
 		x |= tmp[u] ^ ((const unsigned char *)tag)[u];
 	}
-	return EQ0(x);
+	return EQ0(x) & ~ctx->no_iv;
 }
 
 /* see bearssl_aead.h */

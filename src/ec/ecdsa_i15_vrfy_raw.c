@@ -27,12 +27,17 @@
 #define I15_LEN     ((BR_MAX_EC_SIZE + 29) / 15)
 #define POINT_LEN   (1 + (((BR_MAX_EC_SIZE + 7) >> 3) << 1))
 
-/* see bearssl_ec.h */
+/*
+ * Verification of a "raw" signature. If 'exact' is not zero, the length of
+ * each of r and s must be the length of the curve order (the encoding of
+ * IEEE P1363); the "asn1" verifiers pass 0, because a DER integer is as
+ * short as its value (see br_ecdsa_asn1_to_raw()).
+ */
 uint32_t
-br_ecdsa_i15_vrfy_raw(const br_ec_impl *impl,
+br_ecdsa_i15_vrfy_raw_len(const br_ec_impl *impl,
 	const void *hash, size_t hash_len,
 	const br_ec_public_key *pk,
-	const void *sig, size_t sig_len)
+	const void *sig, size_t sig_len, int exact)
 {
 	/*
 	 * IMPORTANT: this code is fit only for curves with a prime
@@ -79,6 +84,9 @@ br_ecdsa_i15_vrfy_raw(const br_ec_impl *impl,
 		return 0;
 	}
 	rlen = sig_len >> 1;
+	if (exact && rlen != cd->order_len) {
+		return 0;
+	}
 
 	/*
 	 * Public key point must have the proper size for this curve.
@@ -163,4 +171,15 @@ br_ecdsa_i15_vrfy_raw(const br_ec_impl *impl,
 	res &= ~br_i15_sub(t1, r, 1);
 	res &= br_i15_iszero(t1);
 	return res;
+}
+
+/* see bearssl_ec.h */
+uint32_t
+br_ecdsa_i15_vrfy_raw(const br_ec_impl *impl,
+	const void *hash, size_t hash_len,
+	const br_ec_public_key *pk,
+	const void *sig, size_t sig_len)
+{
+	return br_ecdsa_i15_vrfy_raw_len(impl, hash, hash_len, pk,
+		sig, sig_len, 1);
 }

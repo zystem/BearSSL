@@ -29,10 +29,11 @@ size_t
 br_ecdsa_asn1_to_raw(void *sig, size_t sig_len)
 {
 	/*
-	 * Note: this code is a bit lenient in that it accepts a few
-	 * deviations to DER with regards to minimality of encoding of
-	 * lengths and integer values. These deviations are still
-	 * unambiguous.
+	 * The signature must be in DER, with no deviation: the lengths
+	 * have their shortest form, and each INTEGER is positive and has
+	 * no useless leading zero. (Until 2026-12-16 a few deviations were
+	 * accepted; they were unambiguous, but a signature must have only
+	 * one encoding.)
 	 *
 	 * Signature format is a SEQUENCE of two INTEGER values. We
 	 * support only integers of less than 127 bytes each (signed
@@ -68,7 +69,7 @@ br_ecdsa_asn1_to_raw(void *sig, size_t sig_len)
 			return 0;
 		}
 		zlen = buf[2];
-		if (zlen != sig_len - 3) {
+		if (zlen < 0x80 || zlen != sig_len - 3) {
 			return 0;
 		}
 		off = 3;
@@ -86,7 +87,7 @@ br_ecdsa_asn1_to_raw(void *sig, size_t sig_len)
 		return 0;
 	}
 	rlen = buf[off ++];
-	if (rlen >= 0x80) {
+	if (rlen == 0 || rlen >= 0x80 || off + rlen > sig_len) {
 		return 0;
 	}
 	r = buf + off;
@@ -102,10 +103,24 @@ br_ecdsa_asn1_to_raw(void *sig, size_t sig_len)
 		return 0;
 	}
 	slen = buf[off ++];
-	if (slen >= 0x80 || slen != sig_len - off) {
+	if (slen == 0 || slen >= 0x80 || slen != sig_len - off) {
 		return 0;
 	}
 	s = buf + off;
+
+	/*
+	 * Each INTEGER is positive (top bit clear) and minimal (a first
+	 * byte of 0 is there only to clear the top bit of the next byte).
+	 */
+	if ((r[0] & 0x80) != 0 || (s[0] & 0x80) != 0) {
+		return 0;
+	}
+	if (rlen > 1 && r[0] == 0 && (r[1] & 0x80) == 0) {
+		return 0;
+	}
+	if (slen > 1 && s[0] == 0 && (s[1] & 0x80) == 0) {
+		return 0;
+	}
 
 	/*
 	 * Removing leading zeros from r and s.
