@@ -97,6 +97,8 @@ Run on 2026-11-28 after the change to the tlsfuzzer test server ([conformance.md
 
 ## Fuzzing
 
+**On every pull request** (since 2026-12-16, written, not yet run on GitHub): `.github/workflows/cflite_pr.yml` runs ClusterFuzzLite on both targets for 300 seconds, with the seed corpus and with AddressSanitizer and UndefinedBehaviorSanitizer one after the other. The image and its build are in `.clusterfuzzlite/`. To build the same targets by hand: `docker build -f .clusterfuzzlite/Dockerfile -t bearssl-cflite .`, then `docker run --rm -e FUZZING_LANGUAGE=c -e SANITIZER=address -e OUT=/out -v "$PWD/out:/out" bearssl-cflite compile`; it prints `made fuzz_client, fuzz_server and their seed corpora in /out` after the compiler lines. The weekly `fuzz.yml` and the long runs below are unchanged.
+
 libFuzzer (clang 18, ASan + UBSan), client and server engines, build flag `BR_TLS13_FUZZ` (cryptographic checks off), seeds made by running a client and a server against each other (`test/fuzz`). A 10-minute trial run of about 4.5 million executions found no crash. The seed generator found a real bug (HelloRetryRequest with `renegotiation_info`), now fixed. **The 24 hour runs of 2026-11-20 and what they were** (read on 2026-11-21 16:00 from the machines; code of commit `e7a3fe6` for the first two and `f08786e` for the third, both before the fixes of [conformance.md](conformance.md)):
 
 | Machine | Target | Run | Result |
