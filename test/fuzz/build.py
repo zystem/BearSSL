@@ -7,6 +7,8 @@ included, which aborts on a finding). From the root of the repository:
 
 Produces outdir/fuzz_client and outdir/fuzz_server (default: build-fuzz).
 CC selects the compiler (default: clang, or clang-18 if that is all there is).
+FUZZ_SANITIZERS selects the sanitizers (default address,undefined; ClusterFuzzLite
+builds each of "address" and "undefined" alone: its build check refuses both).
 Objects that are up to date are not built again. Exit 0 if all was built.
 """
 
@@ -18,8 +20,11 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SANITIZERS = os.environ.get("FUZZ_SANITIZERS") or "address,undefined"
+if SANITIZERS not in ("address,undefined", "address", "undefined"):
+    sys.exit("FUZZ_SANITIZERS must be address,undefined, address or undefined")
 FLAGS = ["-g", "-O1", "-fno-omit-frame-pointer",
-         "-fsanitize=address,undefined,fuzzer-no-link",
+         "-fsanitize=" + SANITIZERS + ",fuzzer-no-link",
          "-fno-sanitize-recover=undefined", "-DBR_TLS13_FUZZ",
          "-Isrc", "-Iinc"]
 
