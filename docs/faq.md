@@ -25,3 +25,5 @@
 **Does it work from Nim?** nim-grpc ran its tests over TLS 1.3 against a scratch copy; the Nim package is not published. See [contrib/nim](../contrib/nim/README.md).
 
 **Where is the generated reference for `brssl`?** [reference-brssl.md](reference-brssl.md); a test compares it with the program's own usage text.
+
+**Do I check an X25519 shared secret for zero myself?** If you call the curve code directly, yes. `br_ec_c25519_*.mul()` does what RFC 7748 says: it takes every 32-byte `u` and returns 1, also for a point of small order (`u` = 0 or 1), and the result is then 32 zero bytes. A protocol must compare the shared secret with zero and stop, as RFC 7748 section 6.1 requires. The TLS engine of this library does that (RFC 8446 section 7.4.2); a program that does its own key agreement does not get it for free. The test `STRICT_INPUTS` in `testcrypto all` checks the behaviour for every X25519 implementation of the build (run on 2026-12-16, x86-64, all pass).

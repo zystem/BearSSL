@@ -2077,6 +2077,18 @@ extern const br_ec_curve_def br_secp521r1;
 extern const br_ec_curve_def br_curve25519;
 
 /*
+ * ECDSA verification of a "raw" signature; if 'exact' is zero, r and s may
+ * be shorter than the curve order (leading zeros removed); otherwise each
+ * has the length of the order. Used by the "asn1" verifiers.
+ */
+uint32_t br_ecdsa_i31_vrfy_raw_len(const br_ec_impl *impl,
+	const void *hash, size_t hash_len, const br_ec_public_key *pk,
+	const void *sig, size_t sig_len, int exact);
+uint32_t br_ecdsa_i15_vrfy_raw_len(const br_ec_impl *impl,
+	const void *hash, size_t hash_len, const br_ec_public_key *pk,
+	const void *sig, size_t sig_len, int exact);
+
+/*
  * Decode some bytes as an i31 integer, with truncation (corresponding
  * to the 'bits2int' operation in RFC 6979). The target ENCODED bit
  * length is provided as last parameter. The resulting value will have

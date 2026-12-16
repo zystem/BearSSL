@@ -109,6 +109,16 @@ extern "C" {
  *   - The multipliers (integers) MUST be lower than the subgroup order.
  *     If this property is not met, then the result is indeterminate,
  *     but an error value is not necessarily returned.
+ *
+ *   - For Curve25519 (X25519, RFC 7748) the points are 32-byte `u`
+ *     values and every input is accepted, as the RFC says: `mul()`
+ *     returns 1 also for a point of small order (the neutral element,
+ *     for example) and the result is then the all-zero value. The
+ *     functions do **not** check for it. A protocol that does key
+ *     agreement with X25519 must compare the shared secret with zero
+ *     (in constant time) and abort when it is zero, as RFC 7748 section
+ *     6.1 and RFC 8446 section 7.4.2 require. The TLS engine of this
+ *     library does it; a program that calls `mul()` itself must do it.
  * 
  *
  * ## ECDSA
@@ -646,6 +656,13 @@ size_t br_ecdsa_raw_to_asn1(void *sig, size_t sig_len);
  * returned (error conditions include an invalid ASN.1 structure or an
  * oversized integer).
  *
+ * The input must be DER, exactly: the lengths have their shortest form
+ * and each integer is positive and has no useless leading zero. A
+ * signature with any other encoding is refused (until 2026-12-16 a few
+ * such deviations were accepted). The result has the same length for r
+ * and for s, which is the length of the longer one without its leading
+ * zeros, so it can be shorter than twice the length of the curve order.
+ *
  * \param sig       signature to convert.
  * \param sig_len   signature length (in bytes).
  * \return  the new signature length, or 0 on error.
@@ -765,6 +782,12 @@ uint32_t br_ecdsa_i31_vrfy_asn1(const br_ec_impl *impl,
  *
  * \see br_ecdsa_vrfy()
  *
+ * The signature must be exactly the concatenation of r and s, each
+ * encoded over the length of the curve order (for example 64 bytes for
+ * NIST P-256); a signature of another length is refused, also when the
+ * missing bytes would be leading zeros (until 2026-12-16 any even length
+ * was accepted).
+ *
  * \param impl       EC implementation to use.
  * \param hash       signed data (hashed).
  * \param hash_len   hash value length (in bytes).
@@ -830,6 +853,12 @@ uint32_t br_ecdsa_i15_vrfy_asn1(const br_ec_impl *impl,
  * \brief ECDSA signature verifier, "i15" implementation, "raw" format.
  *
  * \see br_ecdsa_vrfy()
+ *
+ * The signature must be exactly the concatenation of r and s, each
+ * encoded over the length of the curve order (for example 64 bytes for
+ * NIST P-256); a signature of another length is refused, also when the
+ * missing bytes would be leading zeros (until 2026-12-16 any even length
+ * was accepted).
  *
  * \param impl       EC implementation to use.
  * \param hash       signed data (hashed).

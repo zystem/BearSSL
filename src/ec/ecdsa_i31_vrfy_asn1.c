@@ -44,5 +44,6 @@ br_ecdsa_i31_vrfy_asn1(const br_ec_impl *impl,
 	}
 	memcpy(rsig, sig, sig_len);
 	sig_len = br_ecdsa_asn1_to_raw(rsig, sig_len);
-	return br_ecdsa_i31_vrfy_raw(impl, hash, hash_len, pk, rsig, sig_len);
+	return br_ecdsa_i31_vrfy_raw_len(impl, hash, hash_len, pk,
+		rsig, sig_len, 0);
 }
