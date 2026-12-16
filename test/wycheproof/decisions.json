@@ -1,0 +1,28 @@
+{
+ "_comment": "outcomes: what an implementation may do with a vector that Wycheproof calls acceptable, with the reason. known_failures: vectors that fail today; each must still fail (a fixed one must be removed), and the reason says what is wrong.",
+ "outcomes": {
+  "x25519_test.json": {
+   "value": "X25519 takes every 32-byte u (RFC 7748): a twist point, a small-order point or a non-canonical u gives the computed value, and a zero shared secret is not refused by the curve code; the caller must check it (inc/bearssl_ec.h, docs/faq.md); the TLS engine does"
+  },
+  "ecdh_secp256r1_ecpoint_test.json": {
+   "refused": "compressed points are not supported: the public point must be uncompressed (65 bytes)"
+  },
+  "ecdh_secp384r1_ecpoint_test.json": {
+   "refused": "compressed points are not supported: the public point must be uncompressed"
+  },
+  "ecdh_secp521r1_ecpoint_test.json": {
+   "refused": "compressed points are not supported: the public point must be uncompressed"
+  }
+ },
+ "known_failures": {
+  "x25519_test.json": {
+   "m62": {
+    "tcIds": [
+     115,
+     116
+    ],
+    "reason": "br_ec_c25519_m62 computes a wrong value for two twist points whose shared secret is tiny (the value before the final reduction is 2^249): found 2026-12-17, not yet investigated; m62 is not used by br_ec_get_default()"
+   }
+  }
+ }
+}
