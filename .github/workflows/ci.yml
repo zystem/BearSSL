@@ -223,6 +223,19 @@ jobs:
       - name: ML-KEM-768 against the NIST ACVP vectors (JUnit XML)
         run: python3 -I test/mlkem_acvp.py --fetch -o mlkem_acvp.xml
 
+  # the vectors of Wycheproof (pinned by commit, each file by SHA-256) against every implementation of AES-GCM,
+  # AES-CCM, ChaCha20-Poly1305, HMAC, HKDF, X25519, ECDH and ECDSA; fetched from GitHub (JUnit XML)
+  wycheproof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make -j"$(nproc)" build/libbearssl.a
+      - name: Vectors of Wycheproof
+        run: python3 -I test/wycheproof/run.py -o wycheproof.xml
+
   # the SBOM that the release will carry (made the same way as in release.yml) against the validator
   # of the SPDX project, with two controls that it must refuse
   sbom:
