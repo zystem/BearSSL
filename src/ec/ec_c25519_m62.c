@@ -331,12 +331,39 @@ f255_mul_a24(uint64_t *d, const uint64_t *a)
 /*
  * Finalize reduction.
  * On input, limbs must fit on 51 bits, except possibly the low limb,
- * which may be slightly above 2^51.
+ * which may be slightly above 2^51. On output the value is below 2^255-19
+ * and every limb is below 2^51.
  */
 static inline void
 f255_final_reduce(uint64_t *a)
 {
 	uint64_t t[5], cc, w;
+	int pass;
+
+	/*
+	 * Bring every limb below 2^51 first. The low limb may be 2^51 or
+	 * more (a partial reduction adds 19 times a carry to it), and
+	 * a value below 2^255-19 is otherwise left as it is, with that
+	 * limb too large for the encoding (which ORs the limbs together):
+	 * a shared secret of 2^249 came out as another value. Two passes
+	 * are enough: the value is below 2^255 + 2^20.
+	 */
+	for (pass = 0; pass < 2; pass ++) {
+		cc = a[0] >> 51;
+		a[0] &= MASK51;
+		w = a[1] + cc;
+		a[1] = w & MASK51;
+		cc = w >> 51;
+		w = a[2] + cc;
+		a[2] = w & MASK51;
+		cc = w >> 51;
+		w = a[3] + cc;
+		a[3] = w & MASK51;
+		cc = w >> 51;
+		w = a[4] + cc;
+		a[4] = w & MASK51;
+		a[0] += 19 * (w >> 51);
+	}
 
 	/*
 	 * We add 19. If the result (in t[]) is below 2^255, then a[]
