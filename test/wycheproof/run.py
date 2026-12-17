@@ -101,6 +101,14 @@ for _f in ("rsa_oaep_2048_sha512_224_mgf1sha1_test.json", "rsa_oaep_2048_sha512_
            "rsa_oaep_3072_sha512_256_mgf1sha1_test.json", "rsa_oaep_3072_sha512_256_mgf1sha512_256_test.json"):
     NOT_RUN[_f] = "the hash is not supported (no SHA-512/t)"
 
+for _n in (512, 1024):
+    for _f in ("encaps", "keygen_seed", "semi_expanded_decaps"):
+        NOT_RUN["mlkem_%d_%s_test.json" % (_n, _f)] = "only ML-KEM-768 is implemented"
+    NOT_RUN["mlkem_%d_test.json" % _n] = "only ML-KEM-768 is implemented"
+
+MLKEM_FILES = ["mlkem_768_keygen_seed_test.json", "mlkem_768_encaps_test.json",
+               "mlkem_768_semi_expanded_decaps_test.json", "mlkem_768_test.json"]
+
 FILES = (
     ["aes_gcm_test.json", "aes_ccm_test.json", "aes_cbc_pkcs5_test.json", "chacha20_poly1305_test.json",
      "x25519_test.json"]
@@ -113,7 +121,7 @@ FILES = (
        "ecdsa_secp384r1_sha384_p1363_test.json", "ecdsa_secp384r1_sha512_test.json",
        "ecdsa_secp384r1_sha512_p1363_test.json", "ecdsa_secp521r1_sha512_test.json",
        "ecdsa_secp521r1_sha512_p1363_test.json"]
-    + RSA_FILES + sorted(NOT_RUN)
+    + RSA_FILES + MLKEM_FILES + sorted(NOT_RUN)
 )
 
 
@@ -208,6 +216,16 @@ def commands(name, j):
             elif name == "aes_cbc_pkcs5_test.json":
                 line = " ".join(["cbc"] + [hx(t[k]) for k in
                                            ("key", "iv", "msg", "ct")])
+            elif name == "mlkem_768_keygen_seed_test.json":
+                line = " ".join(["mlkgen", hx(t["seed"]), hx(t["ek"]), hx(t["dk"])])
+            elif name == "mlkem_768_encaps_test.json":
+                line = " ".join(["mlkenc", hx(t["m"]), hx(t["ek"]), hx(t["c"]),
+                                 hx(t["K"])])
+            elif name == "mlkem_768_semi_expanded_decaps_test.json":
+                line = " ".join(["mlkdec", hx(t["dk"]), hx(t["c"]), hx(t.get("K", ""))])
+            elif name == "mlkem_768_test.json":
+                line = " ".join(["mlkseed", hx(t["seed"]), hx(t.get("ek", "")),
+                                 hx(t["c"]), hx(t.get("K", ""))])
             elif name.startswith("hmac_"):
                 h = HASHES[name.split("_")[1]]
                 line = " ".join(["hmac", h, hx(t["key"]), hx(t["msg"]), hx(t["tag"])])
@@ -270,6 +288,8 @@ def api_reason(name, g):
         return "the modulus is longer than 4096 bits (BR_MAX_RSA_SIZE)"
     if name.startswith("rsa_"):
         return "the hash or the key size is not supported"
+    if name.startswith("mlkem_"):
+        return "a length is not the fixed one of ML-KEM-768 (key, ciphertext, seed)"
     return "this API cannot take these parameters (curve, sizes)"
 
 
@@ -301,6 +321,21 @@ def judge(name, t, facts, g=None):
             return ("ok", "") if good else ("FAIL", "valid but %s" % facts)
         return "skip", ("the library has no PKCS#5 unpadding, so a bad padding "
                         "cannot be refused (the raw round trip was checked)")
+    elif name.startswith("mlkem_768_"):
+        if name == "mlkem_768_keygen_seed_test.json":
+            ok = (facts["rc"], facts["ek"], facts["dk"]) == ("1", "1", "1")
+        elif name == "mlkem_768_encaps_test.json":
+            ok = (facts["rc"], facts["c"], facts["k"]) == ("1", "1", "1")
+            if facts["rc"] != facts["chk"]:
+                return "FAIL", "encaps and check_public disagree: %s" % facts
+        elif name == "mlkem_768_semi_expanded_decaps_test.json":
+            ok = (facts["rc"], facts["k"]) == ("1", "1")
+        else:
+            ok = (facts["rc"], facts["ek"], facts["k"]) == ("1", "1", "1")
+        if res == "valid":
+            return ("ok", "") if ok else ("FAIL", "valid but %s" % facts)
+        return (("refused", "") if facts["rc"] == "0"
+                else ("FAIL", "invalid but accepted: %s" % facts))
     elif name.startswith("hmac_"):
         if res == "valid":
             return ("ok", "") if facts["mac"] == "1" else ("FAIL", "valid but %s" % facts)
