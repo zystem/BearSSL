@@ -102,7 +102,7 @@ for _f in ("rsa_oaep_2048_sha512_224_mgf1sha1_test.json", "rsa_oaep_2048_sha512_
     NOT_RUN[_f] = "the hash is not supported (no SHA-512/t)"
 
 FILES = (
-    ["aes_gcm_test.json", "aes_ccm_test.json", "chacha20_poly1305_test.json",
+    ["aes_gcm_test.json", "aes_ccm_test.json", "aes_cbc_pkcs5_test.json", "chacha20_poly1305_test.json",
      "x25519_test.json"]
     + ["hmac_%s_test.json" % h for h in HASHES]
     + ["hkdf_%s_test.json" % h for h in ("sha1", "sha256", "sha384", "sha512")]
@@ -205,6 +205,9 @@ def commands(name, j):
                        "chacha20_poly1305_test.json": "chapoly"}[name]
                 line = " ".join([cmd] + [hx(t[k]) for k in
                                          ("key", "iv", "aad", "msg", "ct", "tag")])
+            elif name == "aes_cbc_pkcs5_test.json":
+                line = " ".join(["cbc"] + [hx(t[k]) for k in
+                                           ("key", "iv", "msg", "ct")])
             elif name.startswith("hmac_"):
                 h = HASHES[name.split("_")[1]]
                 line = " ".join(["hmac", h, hx(t["key"]), hx(t["msg"]), hx(t["tag"])])
@@ -287,6 +290,17 @@ def judge(name, t, facts, g=None):
         if res == "invalid":
             return (("refused", "") if facts.get("dec") == "0"
                     else ("FAIL", "invalid but accepted: %s" % facts))
+    elif name == "aes_cbc_pkcs5_test.json":
+        # CBC is raw in BearSSL; the padding is made by the helper. A vector
+        # with a bad padding cannot be refused by the library (it has no
+        # PKCS#5 unpadding): only the raw round trip is checked for it.
+        if facts.get("rt") != "1":
+            return "FAIL", "the raw decrypt then encrypt does not give the ciphertext back: %s" % facts
+        if res == "valid":
+            good = facts["enc"] == "1" and facts["pt"] == "1"
+            return ("ok", "") if good else ("FAIL", "valid but %s" % facts)
+        return "skip", ("the library has no PKCS#5 unpadding, so a bad padding "
+                        "cannot be refused (the raw round trip was checked)")
     elif name.startswith("hmac_"):
         if res == "valid":
             return ("ok", "") if facts["mac"] == "1" else ("FAIL", "valid but %s" % facts)
