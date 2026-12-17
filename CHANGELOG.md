@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-17): the vectors of Wycheproof for ML-KEM-768
+
+- `test/wycheproof/run.py` runs the four ML-KEM-768 files (575 vectors): key generation from a seed (100), encapsulation (265, with the modulus check of FIPS 203 section 7.2), decapsulation with a secret key (9, `semi_expanded_decaps`) and the full test with a seed (201, with implicit rejection, `Strcmp` and malleable ciphertexts). In the encaps file `br_mlkem768_encaps` and `br_mlkem768_check_public` must also agree.
+- All valid vectors pass, and every invalid one that fits the fixed sizes is refused (the 12 `ModulusOverflow` keys, the 2 secret keys with a corrupted hash or embedded key). 64 invalid vectors have a key, ciphertext or seed of a length that the API cannot express (it takes fixed sizes): they are counted as refused by the API. The ML-KEM-512 and ML-KEM-1024 files (8 files, 1150 vectors) are counted as not run: only 768 is implemented. The HPKE ML-KEM files are not covered (no HPKE in the library).
+- Run on 2026-12-17 on x86-64: 409 cases in all, 0 failed. Seen to fail when one byte of the shared secret of `br_mlkem768_encaps` is changed (133 vectors). No new fault found. Not run: arm64.
+
 ### Tests (2026-12-17): the vectors of Wycheproof for AES-CBC
 
 - `test/wycheproof/run.py` runs `aes_cbc_pkcs5_test.json` (216 vectors) against every AES-CBC implementation of this build (`ct`, `ct64`, `big`, `small`, and `x86ni` where the CPU has it). BearSSL's CBC is raw and has no PKCS#5 padding, so the helper pads the message itself: for the 72 valid vectors the encryption must give the ciphertext and the decryption must give the padded message. For all vectors the raw round trip (decrypt, then encrypt again) must give the ciphertext back.

@@ -23,6 +23,11 @@
  *   rsapss HASH MGFHASH SLEN N E DIGEST SIG   v   (RSASSA-PSS)
  *   rsaoaep HASH MGFHASH N P Q DP DQ IQ LABEL CT MSG   dec pt
  *   rsasign HASH N P Q DP DQ IQ DIGEST SIG   rc eq   (PKCS#1 v1.5 signing)
+ *   mlkgen SEED EK DK                  rc ek dk   (ML-KEM-768 key pair)
+ *   mlkenc M EK C K                    rc chk c k (encapsulation)
+ *   mlkdec DK C K                      rc k       (decapsulation)
+ *   mlkseed SEED EK C K                rc ek k    (key pair from a seed, then
+ *                                      decapsulation with its secret key)
  */
 
 #include <stdio.h>
@@ -154,6 +159,99 @@ do_gcm(bytes *a)
 		free(buf);
 		printf("%s enc=%d dec=%d pt=%d\n", impls[u].name, e, d, p);
 	}
+}
+
+/* ---- ML-KEM-768 ---- */
+
+static void
+do_mlkgen(bytes *a)
+{
+	bytes *seed = &a[0], *ek = &a[1], *dk = &a[2];
+	unsigned char *w, *pk, *sk;
+	int rc, e, d;
+
+	if (seed->n != BR_MLKEM768_SEED_LEN) {
+		printf("mlkem768 rc=- ek=- dk=-\n");
+		return;
+	}
+	w = malloc(BR_MLKEM768_WORK_LEN);
+	pk = malloc(BR_MLKEM768_PUBLIC_LEN);
+	sk = malloc(BR_MLKEM768_SECRET_LEN);
+	rc = br_mlkem768_keygen(w, BR_MLKEM768_WORK_LEN, pk, sk, seed->p);
+	e = ek->n == BR_MLKEM768_PUBLIC_LEN && eq(pk, ek->p, ek->n);
+	d = dk->n == BR_MLKEM768_SECRET_LEN && eq(sk, dk->p, dk->n);
+	printf("mlkem768 rc=%d ek=%d dk=%d\n", rc, e, d);
+	free(w);
+	free(pk);
+	free(sk);
+}
+
+static void
+do_mlkenc(bytes *a)
+{
+	bytes *m = &a[0], *ek = &a[1], *c = &a[2], *k = &a[3];
+	unsigned char *w, ct[BR_MLKEM768_CT_LEN], ss[BR_MLKEM768_SS_LEN];
+	int rc, chk, ec, ek_;
+
+	if (m->n != BR_MLKEM768_COINS_LEN || ek->n != BR_MLKEM768_PUBLIC_LEN) {
+		printf("mlkem768 rc=- chk=- c=- k=-\n");
+		return;
+	}
+	w = malloc(BR_MLKEM768_WORK_LEN);
+	memset(ct, 0, sizeof ct);
+	memset(ss, 0, sizeof ss);
+	chk = br_mlkem768_check_public(w, BR_MLKEM768_WORK_LEN, ek->p);
+	rc = br_mlkem768_encaps(w, BR_MLKEM768_WORK_LEN, ct, ss, ek->p, m->p);
+	ec = c->n == sizeof ct && eq(ct, c->p, c->n);
+	ek_ = k->n == sizeof ss && eq(ss, k->p, k->n);
+	printf("mlkem768 rc=%d chk=%d c=%d k=%d\n", rc, chk, ec, ek_);
+	free(w);
+}
+
+static void
+do_mlkdec(bytes *a)
+{
+	bytes *dk = &a[0], *c = &a[1], *k = &a[2];
+	unsigned char *w, ss[BR_MLKEM768_SS_LEN];
+	int rc;
+
+	if (dk->n != BR_MLKEM768_SECRET_LEN || c->n != BR_MLKEM768_CT_LEN) {
+		printf("mlkem768 rc=- k=-\n");
+		return;
+	}
+	w = malloc(BR_MLKEM768_WORK_LEN);
+	memset(ss, 0, sizeof ss);
+	rc = br_mlkem768_decaps(w, BR_MLKEM768_WORK_LEN, ss, c->p, dk->p);
+	printf("mlkem768 rc=%d k=%d\n", rc, k->n == sizeof ss && eq(ss, k->p, k->n));
+	free(w);
+}
+
+static void
+do_mlkseed(bytes *a)
+{
+	bytes *seed = &a[0], *ek = &a[1], *c = &a[2], *k = &a[3];
+	unsigned char *w, *pk, *sk, ss[BR_MLKEM768_SS_LEN];
+	int rc, e;
+
+	if (seed->n != BR_MLKEM768_SEED_LEN || c->n != BR_MLKEM768_CT_LEN) {
+		printf("mlkem768 rc=- ek=- k=-\n");
+		return;
+	}
+	w = malloc(BR_MLKEM768_WORK_LEN);
+	pk = malloc(BR_MLKEM768_PUBLIC_LEN);
+	sk = malloc(BR_MLKEM768_SECRET_LEN);
+	memset(ss, 0, sizeof ss);
+	rc = br_mlkem768_keygen(w, BR_MLKEM768_WORK_LEN, pk, sk, seed->p);
+	e = ek->n == 0 || (ek->n == BR_MLKEM768_PUBLIC_LEN
+		&& eq(pk, ek->p, ek->n));
+	if (rc) {
+		rc = br_mlkem768_decaps(w, BR_MLKEM768_WORK_LEN, ss, c->p, sk);
+	}
+	printf("mlkem768 rc=%d ek=%d k=%d\n", rc, e,
+		k->n == sizeof ss && eq(ss, k->p, k->n));
+	free(w);
+	free(pk);
+	free(sk);
 }
 
 /* ---- AES-CBC (raw: PKCS#5 padding is made here, the library has none) ---- */
@@ -818,6 +916,26 @@ main(void)
 				args[i] = unhex(tok[i + 1]);
 			}
 			do_cbc(args);
+		} else if (!strcmp(tok[0], "mlkgen") && nt == 4) {
+			for (i = 0; i < 3; i ++) {
+				args[i] = unhex(tok[i + 1]);
+			}
+			do_mlkgen(args);
+		} else if (!strcmp(tok[0], "mlkenc") && nt == 5) {
+			for (i = 0; i < 4; i ++) {
+				args[i] = unhex(tok[i + 1]);
+			}
+			do_mlkenc(args);
+		} else if (!strcmp(tok[0], "mlkdec") && nt == 4) {
+			for (i = 0; i < 3; i ++) {
+				args[i] = unhex(tok[i + 1]);
+			}
+			do_mlkdec(args);
+		} else if (!strcmp(tok[0], "mlkseed") && nt == 5) {
+			for (i = 0; i < 4; i ++) {
+				args[i] = unhex(tok[i + 1]);
+			}
+			do_mlkseed(args);
 		} else if (!strcmp(tok[0], "ccm") && nt == 7) {
 			for (i = 0; i < 6; i ++) {
 				args[i] = unhex(tok[i + 1]);
