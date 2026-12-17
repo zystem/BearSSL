@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-17): the vectors of Wycheproof for AES-GMAC and ChaCha20 with a counter
+
+- `test/wycheproof/run.py` runs `aes_gmac_test.json` (414 vectors: keys of 128, 192 and 256 bits, IVs of 12 and 16 bytes, 324 modified tags) as AES-GCM with the message as additional data and no text, on every GCM implementation of the build; valid tags must verify and modified ones must be refused.
+- It also runs the 14 ChaCha20-IETF vectors of `chacha20_counter_test.json` (initial counters near 2^32) on `ct` and, where present, `sse2`: the output and the counter that comes back must be right. The API cannot refuse a message that needs more blocks than are left: it wraps and returns the new counter, so the three invalid vectors count as refused when that wrap shows in the returned value. The 28 XChaCha20 vectors (24-byte nonce, 64-bit counter) are counted as skipped, with the reason: not implemented.
+- Run on 2026-12-17 on x86-64: 416 cases (409 before), 0 failed. No new fault found. Seen to fail when the first byte of the tag is left out of the comparison in `br_gcm_check_tag_trunc` (36 vectors of the GMAC file for each implementation) and when the counter returned by `br_chacha20_ct_run` is changed (14 vectors). Not run: arm64.
+
 ### Tests (2026-12-17): the vectors of Wycheproof for ML-KEM-768
 
 - `test/wycheproof/run.py` runs the four ML-KEM-768 files (575 vectors): key generation from a seed (100), encapsulation (265, with the modulus check of FIPS 203 section 7.2), decapsulation with a secret key (9, `semi_expanded_decaps`) and the full test with a seed (201, with implicit rejection, `Strcmp` and malleable ciphertexts). In the encaps file `br_mlkem768_encaps` and `br_mlkem768_check_public` must also agree.

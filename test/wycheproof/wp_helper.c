@@ -14,6 +14,8 @@
  *                                      with PKCS#5: the library has no padding)
  *   ccm KEY IV AAD MSG CT TAG          reset enc dec pt
  *   chapoly KEY IV AAD MSG CT TAG      enc dec pt
+ *   chactr KEY IV COUNTER MSG CT       ct cnt wrap  (raw ChaCha20, 32-bit
+ *                                      counter, COUNTER is 4 bytes, little-endian)
  *   hmac HASH KEY MSG TAG              mac
  *   hkdf HASH IKM SALT INFO SIZE OKM   n eq
  *   x25519 PUBLIC PRIVATE SHARED       rc eq
@@ -158,6 +160,43 @@ do_gcm(bytes *a)
 		p = eq(buf, msg->p, msg->n) && ct->n == msg->n;
 		free(buf);
 		printf("%s enc=%d dec=%d pt=%d\n", impls[u].name, e, d, p);
+	}
+}
+
+/* ---- ChaCha20 with an initial counter (raw, IETF: 12-byte IV) ---- */
+
+static void
+do_chactr(bytes *a)
+{
+	br_chacha20_run chas[2];
+	const char *cn[2];
+	size_t nc = 0, j;
+	bytes *key = &a[0], *iv = &a[1], *cnt = &a[2], *msg = &a[3], *ct = &a[4];
+
+	chas[nc] = &br_chacha20_ct_run; cn[nc ++] = "ct";
+	if (br_chacha20_sse2_get() != NULL) {
+		chas[nc] = br_chacha20_sse2_get(); cn[nc ++] = "sse2";
+	}
+	for (j = 0; j < nc; j ++) {
+		unsigned char *buf;
+		uint32_t cc, r, blocks;
+		int e, c, w;
+
+		if (key->n != 32 || iv->n != 12 || cnt->n != 4) {
+			printf("%s ct=- cnt=- wrap=-\n", cn[j]);
+			continue;
+		}
+		cc = (uint32_t)cnt->p[0] | ((uint32_t)cnt->p[1] << 8)
+			| ((uint32_t)cnt->p[2] << 16) | ((uint32_t)cnt->p[3] << 24);
+		blocks = (uint32_t)((msg->n + 63) / 64);
+		buf = malloc(msg->n + 1);
+		memcpy(buf, msg->p, msg->n);
+		r = chas[j](key->p, iv->p, cc, buf, msg->n);
+		e = ct->n == msg->n && eq(buf, ct->p, ct->n);
+		c = r == (uint32_t)(cc + blocks);
+		w = blocks > 0 && r < cc;
+		free(buf);
+		printf("%s ct=%d cnt=%d wrap=%d\n", cn[j], e, c, w);
 	}
 }
 
@@ -936,6 +975,11 @@ main(void)
 				args[i] = unhex(tok[i + 1]);
 			}
 			do_mlkseed(args);
+		} else if (!strcmp(tok[0], "chactr") && nt == 6) {
+			for (i = 0; i < 5; i ++) {
+				args[i] = unhex(tok[i + 1]);
+			}
+			do_chactr(args);
 		} else if (!strcmp(tok[0], "ccm") && nt == 7) {
 			for (i = 0; i < 6; i ++) {
 				args[i] = unhex(tok[i + 1]);
