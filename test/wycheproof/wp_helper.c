@@ -10,6 +10,8 @@
  * take the parameters of the vector (an API that has no way to express it).
  *
  *   gcm KEY IV AAD MSG CT TAG          enc dec pt
+ *   cbc KEY IV MSG CT                  enc pt rt  (AES-CBC; MSG is padded here
+ *                                      with PKCS#5: the library has no padding)
  *   ccm KEY IV AAD MSG CT TAG          reset enc dec pt
  *   chapoly KEY IV AAD MSG CT TAG      enc dec pt
  *   hmac HASH KEY MSG TAG              mac
@@ -151,6 +153,96 @@ do_gcm(bytes *a)
 		p = eq(buf, msg->p, msg->n) && ct->n == msg->n;
 		free(buf);
 		printf("%s enc=%d dec=%d pt=%d\n", impls[u].name, e, d, p);
+	}
+}
+
+/* ---- AES-CBC (raw: PKCS#5 padding is made here, the library has none) ---- */
+
+static void
+do_cbc(bytes *a)
+{
+	static const char *const names[] = { "ct", "ct64", "big", "small",
+		"x86ni", "pwr8" };
+	size_t u;
+
+	for (u = 0; u < sizeof names / sizeof names[0]; u ++) {
+		const br_block_cbcenc_class *ev = NULL;
+		const br_block_cbcdec_class *dv = NULL;
+		union {
+			const br_block_cbcenc_class *vt;
+			br_aes_ct_cbcenc_keys ct;
+			br_aes_ct64_cbcenc_keys ct64;
+			br_aes_big_cbcenc_keys big;
+			br_aes_small_cbcenc_keys small;
+			br_aes_x86ni_cbcenc_keys x86ni;
+			br_aes_pwr8_cbcenc_keys pwr8;
+		} ke;
+		union {
+			const br_block_cbcdec_class *vt;
+			br_aes_ct_cbcdec_keys ct;
+			br_aes_ct64_cbcdec_keys ct64;
+			br_aes_big_cbcdec_keys big;
+			br_aes_small_cbcdec_keys small;
+			br_aes_x86ni_cbcdec_keys x86ni;
+			br_aes_pwr8_cbcdec_keys pwr8;
+		} kd;
+		bytes *key = &a[0], *iv = &a[1], *msg = &a[2], *ct = &a[3];
+		unsigned char *pad, *buf, ivb[16];
+		size_t plen;
+		int e = 0, p = 0, rt = 0;
+
+		switch (u) {
+		case 0: ev = &br_aes_ct_cbcenc_vtable;
+			dv = &br_aes_ct_cbcdec_vtable; break;
+		case 1: ev = &br_aes_ct64_cbcenc_vtable;
+			dv = &br_aes_ct64_cbcdec_vtable; break;
+		case 2: ev = &br_aes_big_cbcenc_vtable;
+			dv = &br_aes_big_cbcdec_vtable; break;
+		case 3: ev = &br_aes_small_cbcenc_vtable;
+			dv = &br_aes_small_cbcdec_vtable; break;
+		case 4: ev = br_aes_x86ni_cbcenc_get_vtable();
+			dv = br_aes_x86ni_cbcdec_get_vtable(); break;
+		case 5: ev = br_aes_pwr8_cbcenc_get_vtable();
+			dv = br_aes_pwr8_cbcdec_get_vtable(); break;
+		}
+		if (ev == NULL || dv == NULL) {
+			continue;
+		}
+		if ((key->n != 16 && key->n != 24 && key->n != 32)
+			|| iv->n != 16 || ct->n == 0 || (ct->n & 15) != 0)
+		{
+			printf("%s enc=- pt=- rt=-\n", names[u]);
+			continue;
+		}
+		plen = (msg->n | 15) + 1;
+		pad = malloc(plen);
+		memcpy(pad, msg->p, msg->n);
+		memset(pad + msg->n, (int)(plen - msg->n), plen - msg->n);
+
+		/* encrypt the padded message */
+		ev->init(&ke.vt, key->p, key->n);
+		memcpy(ivb, iv->p, 16);
+		buf = malloc(plen);
+		memcpy(buf, pad, plen);
+		ev->run(&ke.vt, ivb, buf, plen);
+		e = plen == ct->n && eq(buf, ct->p, ct->n);
+		free(buf);
+
+		/* decrypt the ciphertext of the vector, then encrypt that
+		   again: the raw round trip must give the ciphertext back */
+		dv->init(&kd.vt, key->p, key->n);
+		memcpy(ivb, iv->p, 16);
+		buf = malloc(ct->n);
+		memcpy(buf, ct->p, ct->n);
+		dv->run(&kd.vt, ivb, buf, ct->n);
+		p = plen == ct->n && eq(buf, pad, plen);
+		ev->init(&ke.vt, key->p, key->n);
+		memcpy(ivb, iv->p, 16);
+		ev->run(&ke.vt, ivb, buf, ct->n);
+		rt = eq(buf, ct->p, ct->n);
+		free(buf);
+		free(pad);
+		printf("%s enc=%d pt=%d rt=%d\n", names[u], e, p, rt);
 	}
 }
 
@@ -721,6 +813,11 @@ main(void)
 				args[i] = unhex(tok[i + 1]);
 			}
 			do_gcm(args);
+		} else if (!strcmp(tok[0], "cbc") && nt == 5) {
+			for (i = 0; i < 4; i ++) {
+				args[i] = unhex(tok[i + 1]);
+			}
+			do_cbc(args);
 		} else if (!strcmp(tok[0], "ccm") && nt == 7) {
 			for (i = 0; i < 6; i ++) {
 				args[i] = unhex(tok[i + 1]);

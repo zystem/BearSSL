@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-17): the vectors of Wycheproof for AES-CBC
+
+- `test/wycheproof/run.py` runs `aes_cbc_pkcs5_test.json` (216 vectors) against every AES-CBC implementation of this build (`ct`, `ct64`, `big`, `small`, and `x86ni` where the CPU has it). BearSSL's CBC is raw and has no PKCS#5 padding, so the helper pads the message itself: for the 72 valid vectors the encryption must give the ciphertext and the decryption must give the padded message. For all vectors the raw round trip (decrypt, then encrypt again) must give the ciphertext back.
+- 141 vectors with a bad padding are counted as skipped, with the reason: the library has no PKCS#5 unpadding, so there is nothing that could refuse them (TLS CBC records use their own padding and MAC check). The 3 vectors with an empty ciphertext are refused by the API (a length of 0 is not a multiple of 16).
+- Run on 2026-12-17 on x86-64: 397 cases in all, 0 failed. Seen to fail when the first XOR of one byte is taken out of `br_aes_big_cbcenc` (213 vectors). Not run: arm64, `pwr8`.
+
 ### Tests (2026-12-17): the vectors of Wycheproof for RSA
 - `test/wycheproof/run.py` also runs the RSA vectors against the i15, i31, i32, i62 and default code: PKCS#1 v1.5 signature verification (`rsa_signature_*`, SHA-224 to SHA-512, 2048 to 8192 bits), PKCS#1 v1.5 signing (`rsa_pkcs1_*_sig_gen`), RSASSA-PSS verification (the files with the key parameters too) and RSAES-OAEP decryption. 392 cases now, all pass.
 - What is not run is counted in the report, with the reason (28 files, 5 groups of reasons): RSAES-PKCS1-v1_5 decryption (no such function; only `br_rsa_ssl_decrypt` for a pre-master secret), keys with three primes, SHA-3, SHAKE and SHA-512/t, and, inside the files that run, the vectors whose MGF1 hash differs from the OAEP hash (the API has one hash for both: 300 of the 395 of `rsa_oaep_misc_test`) and moduli longer than 4096 bits (`BR_MAX_RSA_SIZE`: a valid vector is skipped, an invalid one is counted as refused by the API). The report now says how many refusals are only the API that cannot take the input.
