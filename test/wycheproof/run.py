@@ -29,6 +29,7 @@ and implementation (-o FILE); the exit code is 0 only if every case passed
 and nothing needed was missing.
 """
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -49,6 +50,57 @@ URL = ("https://raw.githubusercontent.com/C2SP/wycheproof/%s/testvectors_v1/%s"
 HASHES = {"sha1": "SHA-1", "sha224": "SHA-224", "sha256": "SHA-256",
           "sha384": "SHA-384", "sha512": "SHA-512"}
 
+RSA_HASHES = ("sha224", "sha256", "sha384", "sha512")
+RSA_FILES = (
+    ["rsa_signature_%d_%s_test.json" % (n, h)
+     for n in (2048, 3072, 4096, 8192) for h in RSA_HASHES
+     if not (n == 3072 and h == "sha224") and not (n == 4096 and h == "sha224")
+     and not (n == 8192 and h == "sha224")]
+    + ["rsa_pkcs1_%d_sig_gen_test.json" % n for n in (1024, 1536, 2048, 3072, 4096)]
+    + ["rsa_pss_misc_test.json", "rsa_pss_misc_params_test.json",
+       "rsa_pss_2048_sha1_mgf1_20_test.json", "rsa_pss_2048_sha1_mgf1_20_params_test.json",
+       "rsa_pss_2048_sha256_mgf1_0_test.json", "rsa_pss_2048_sha256_mgf1_0_params_test.json",
+       "rsa_pss_2048_sha256_mgf1_32_test.json", "rsa_pss_2048_sha256_mgf1_32_params_test.json",
+       "rsa_pss_2048_sha256_mgf1sha1_20_test.json", "rsa_pss_2048_sha384_mgf1_48_test.json",
+       "rsa_pss_2048_sha512_mgf1sha256_32_params_test.json",
+       "rsa_pss_3072_sha256_mgf1_32_test.json", "rsa_pss_3072_sha256_mgf1_32_params_test.json",
+       "rsa_pss_4096_sha256_mgf1_32_test.json", "rsa_pss_4096_sha384_mgf1_48_test.json",
+       "rsa_pss_4096_sha512_mgf1_32_test.json", "rsa_pss_4096_sha512_mgf1_32_params_test.json",
+       "rsa_pss_4096_sha512_mgf1_64_test.json", "rsa_pss_4096_sha512_mgf1_64_params_test.json",
+       "rsa_oaep_misc_test.json"]
+    + ["rsa_oaep_%d_%s_test.json" % (n, v) for n, v in (
+        (2048, "sha1_mgf1sha1"), (2048, "sha224_mgf1sha1"), (2048, "sha224_mgf1sha224"),
+        (2048, "sha256_mgf1sha1"), (2048, "sha256_mgf1sha256"), (2048, "sha384_mgf1sha1"),
+        (2048, "sha384_mgf1sha384"), (2048, "sha512_mgf1sha1"), (2048, "sha512_mgf1sha512"),
+        (3072, "sha256_mgf1sha1"), (3072, "sha256_mgf1sha256"), (3072, "sha512_mgf1sha1"),
+        (3072, "sha512_mgf1sha512"), (4096, "sha256_mgf1sha1"), (4096, "sha256_mgf1sha256"),
+        (4096, "sha512_mgf1sha1"), (4096, "sha512_mgf1sha512"))]
+)
+
+# Files that are fetched and counted but cannot be run: the reason is the
+# whole answer, and the number of vectors goes into the report.
+NOT_RUN = {
+    "rsa_pkcs1_2048_test.json": "no RSAES-PKCS1-v1_5 decryption in the API (only br_rsa_ssl_decrypt, for a 48-byte pre-master secret)",
+    "rsa_pkcs1_3072_test.json": "no RSAES-PKCS1-v1_5 decryption in the API (only br_rsa_ssl_decrypt, for a 48-byte pre-master secret)",
+    "rsa_pkcs1_4096_test.json": "no RSAES-PKCS1-v1_5 decryption in the API (only br_rsa_ssl_decrypt, for a 48-byte pre-master secret)",
+    "rsa_three_primes_oaep_2048_sha1_mgf1sha1_test.json": "keys with three primes are not supported (the private key has p and q)",
+    "rsa_three_primes_oaep_3072_sha224_mgf1sha224_test.json": "keys with three primes are not supported (the private key has p and q)",
+    "rsa_three_primes_oaep_4096_sha256_mgf1sha256_test.json": "keys with three primes are not supported (the private key has p and q)",
+}
+for _k, _n in ((2048, "sha3_224"), (2048, "sha3_256"), (2048, "sha3_384"),
+               (2048, "sha3_512"), (2048, "sha512_224"), (2048, "sha512_256"),
+               (3072, "sha3_256"), (3072, "sha3_384"), (3072, "sha3_512"),
+               (3072, "sha512_256"), (4096, "sha512_256")):
+    NOT_RUN["rsa_signature_%d_%s_test.json" % (_k, _n)] = "the hash is not supported by the PKCS#1 verifier (SHA-1 and SHA-2 only: no SHA-3, no SHA-512/t)"
+for _f in ("rsa_pss_2048_sha512_224_mgf1_28_test.json", "rsa_pss_2048_sha512_256_mgf1_32_test.json",
+           "rsa_pss_2048_shake128_test.json", "rsa_pss_2048_shake256_test.json",
+           "rsa_pss_3072_shake128_test.json", "rsa_pss_3072_shake256_test.json",
+           "rsa_pss_4096_shake256_test.json"):
+    NOT_RUN[_f] = "the hash is not supported (no SHAKE, no SHA-512/t)"
+for _f in ("rsa_oaep_2048_sha512_224_mgf1sha1_test.json", "rsa_oaep_2048_sha512_224_mgf1sha512_224_test.json",
+           "rsa_oaep_3072_sha512_256_mgf1sha1_test.json", "rsa_oaep_3072_sha512_256_mgf1sha512_256_test.json"):
+    NOT_RUN[_f] = "the hash is not supported (no SHA-512/t)"
+
 FILES = (
     ["aes_gcm_test.json", "aes_ccm_test.json", "chacha20_poly1305_test.json",
      "x25519_test.json"]
@@ -61,6 +113,7 @@ FILES = (
        "ecdsa_secp384r1_sha384_p1363_test.json", "ecdsa_secp384r1_sha512_test.json",
        "ecdsa_secp384r1_sha512_p1363_test.json", "ecdsa_secp521r1_sha512_test.json",
        "ecdsa_secp521r1_sha512_p1363_test.json"]
+    + RSA_FILES + sorted(NOT_RUN)
 )
 
 
@@ -104,6 +157,43 @@ def hexint(s):
     return ("0" + s) if len(s) % 2 else s
 
 
+def strip(h):
+    """Hex of an integer without leading zero bytes (at least one byte)."""
+    h = h.lstrip("0") or "0"
+    return ("0" + h) if len(h) % 2 else h
+
+
+def crt(n, e, d):
+    """p, q, dp, dq, iq of an RSA key given by n, e and d (integers); p > q."""
+    k = d * e - 1
+    t = k
+    while t % 2 == 0:
+        t //= 2
+    for g in range(2, 100):
+        x = pow(g, t, n)
+        if x in (1, n - 1):
+            continue
+        while x != 1:
+            y = pow(x, 2, n)
+            if y == 1:
+                from math import gcd
+                p = gcd(x - 1, n)
+                if 1 < p < n:
+                    q = n // p
+                    if p < q:
+                        p, q = q, p
+                    return (p, q, d % (p - 1), d % (q - 1), pow(q, -1, p))
+                break
+            if y == n - 1:
+                break
+            x = y
+    raise SystemExit("cannot factor the key of a vector")
+
+
+def hexn(v):
+    return strip("%x" % v)
+
+
 def commands(name, j):
     """Yield (group, test, command line) for each vector of a file."""
     algo = j["algorithm"]
@@ -135,19 +225,59 @@ def commands(name, j):
                 pk = g["publicKey"]
                 line = " ".join(["ecdsa", fmt, pk["curve"], digest,
                                  hx(pk["uncompressed"]), hx(t["sig"])])
+            elif name.startswith("rsa_signature_"):
+                pk = g["publicKey"]
+                digest = hashlib.new(g["sha"].replace("-", "").lower(),
+                                     bytes.fromhex(t["msg"])).hexdigest()
+                line = " ".join(["rsavrfy", g["sha"], hx(strip(pk["modulus"])),
+                                 hx(strip(pk["publicExponent"])), digest, hx(t["sig"])])
+            elif name.startswith("rsa_pss_"):
+                pk = g["publicKey"]
+                digest = hashlib.new(g["sha"].replace("-", "").lower(),
+                                     bytes.fromhex(t["msg"])).hexdigest()
+                line = " ".join(["rsapss", g["sha"], g["mgfSha"], str(g["sLen"]),
+                                 hx(strip(pk["modulus"])), hx(strip(pk["publicExponent"])),
+                                 digest, hx(t["sig"])])
+            elif name.startswith("rsa_oaep_"):
+                k = g["privateKey"]
+                line = " ".join(["rsaoaep", g["sha"], g["mgfSha"]]
+                                + [hx(strip(k[f])) for f in
+                                   ("modulus", "prime1", "prime2", "exponent1",
+                                    "exponent2", "coefficient")]
+                                + [hx(t["label"]), hx(t["ct"]), hx(t["msg"])])
+            elif name.startswith("rsa_pkcs1_") and "sig_gen" in name:
+                k = g["privateKey"]
+                n = int(k["modulus"], 16)
+                p, q, dp, dq, iq = crt(n, int(k["publicExponent"], 16),
+                                       int(k["privateExponent"], 16))
+                digest = hashlib.new(g["sha"].replace("-", "").lower(),
+                                     bytes.fromhex(t["msg"])).hexdigest()
+                line = " ".join(["rsasign", g["sha"], hexn(n), hexn(p), hexn(q),
+                                 hexn(dp), hexn(dq), hexn(iq), digest, hx(t["sig"])])
             else:
                 raise SystemExit("no rule for " + name)
             yield g, t, line
 
 
-def judge(name, t, facts):
+def api_reason(name, g):
+    """Why an API cannot take the parameters of a group (for the report)."""
+    if name.startswith("rsa_oaep_") and g.get("sha") != g.get("mgfSha"):
+        return "the MGF1 hash differs from the OAEP hash (the API has one hash for both)"
+    if g.get("keySize", 0) > 4096:
+        return "the modulus is longer than 4096 bits (BR_MAX_RSA_SIZE)"
+    if name.startswith("rsa_"):
+        return "the hash or the key size is not supported"
+    return "this API cannot take these parameters (curve, sizes)"
+
+
+def judge(name, t, facts, g=None):
     """facts: dict of one implementation. Returns (kind, detail) where kind
     is 'ok', 'refused', 'value', 'skip' or 'FAIL'."""
     res = t["result"]
     if all(v == "-" for v in facts.values()):
         if res == "invalid":
-            return "refused", "refused by the API"
-        return "skip", "this implementation cannot take the curve or the sizes"
+            return "apiref", "refused by the API"
+        return "skip", api_reason(name, g or {})
     if name in ("aes_gcm_test.json", "aes_ccm_test.json",
                 "chacha20_poly1305_test.json"):
         good = facts.get("enc") == "1" and facts.get("dec") == "1" \
@@ -180,6 +310,35 @@ def judge(name, t, facts):
         if facts["rc"] == "0":
             return "refused", ""
         return "FAIL", "acceptable, accepted with another value: %s" % facts
+    elif name.startswith("rsa_signature_") or name.startswith("rsa_pss_"):
+        ok = facts["v"] == "1" and facts.get("eq", "1") == "1"
+        if res == "valid":
+            return ("ok", "") if ok else ("FAIL", "valid but %s" % facts)
+        if res == "invalid":
+            return (("refused", "") if not ok
+                    else ("FAIL", "invalid but accepted"))
+        return ("value", "") if ok else ("refused", "")
+    elif name.startswith("rsa_oaep_"):
+        ok = facts["dec"] == "1" and facts["pt"] == "1"
+        if res == "valid":
+            return ("ok", "") if ok else ("FAIL", "valid but %s" % facts)
+        if res == "invalid":
+            return (("refused", "") if facts["dec"] == "0"
+                    else ("FAIL", "invalid but accepted"))
+        if ok:
+            return "value", ""
+        if facts["dec"] == "0":
+            return "refused", ""
+        return "FAIL", "acceptable, accepted with another message: %s" % facts
+    elif name.startswith("rsa_pkcs1_") and "sig_gen" in name:
+        ok = facts["rc"] == "1" and facts["eq"] == "1"
+        if res == "valid":
+            return ("ok", "") if ok else ("FAIL", "valid but %s" % facts)
+        if ok:
+            return "value", ""
+        if facts["rc"] == "0":
+            return "refused", ""
+        return "FAIL", "acceptable, another signature: %s" % facts
     elif name.startswith("ecdsa_"):
         v = facts["v"]
         if res == "valid":
@@ -260,6 +419,12 @@ def main():
             print("FAIL  %s: SHA-256 differs from SHA256SUMS" % name)
             continue
         j = json.loads(data)
+        if name in NOT_RUN:
+            n = sum(len(g["tests"]) for g in j["testGroups"])
+            text = "%s: %d vectors not run: %s" % (name, n, NOT_RUN[name])
+            print("skip  " + text)
+            cases.append((name, None, text))
+            continue
         items = list(commands(name, j))
         inp = "".join(line + "\n" for _, _, line in items)
         r = subprocess.run([helper], input=inp, capture_output=True, text=True)
@@ -274,18 +439,21 @@ def main():
             problems += 1
             continue
         impls = sorted({k for o in out for k in o})
-        allowed = decisions.get("outcomes", {}).get(name, {})
+        allowed = {}
+        for pat, kinds in decisions.get("outcomes", {}).items():
+            if fnmatch.fnmatchcase(name, pat):
+                allowed.update(kinds)
         for impl in impls:
             known = decisions.get("known_failures", {}).get(name, {}).get(impl, {})
             known_ids = set(known.get("tcIds", []))
             known_seen = set()
-            cnt = {"ok": 0, "refused": 0, "value": 0, "skip": 0, "FAIL": 0,
-                   "known": 0}
+            cnt = {"ok": 0, "refused": 0, "apiref": 0, "value": 0, "skip": 0,
+                   "FAIL": 0, "known": 0}
             fails, skips, unrec = [], {}, []
             for (g, t, _), o in zip(items, out):
                 if impl not in o:
                     continue
-                kind, detail = judge(name, t, o[impl])
+                kind, detail = judge(name, t, o[impl], g)
                 if kind == "skip":
                     skips[detail] = skips.get(detail, 0) + 1
                 if kind in ("value", "refused") and t["result"] == "acceptable":
@@ -306,10 +474,11 @@ def main():
                              "does not fail: remove it from decisions.json"
                              % (tc, impl))
             ran = sum(cnt.values())
-            text = ("%s %s: %d vectors, %d valid ok, %d invalid refused or "
-                    "acceptable refused, %d acceptable computed, %d skipped, "
-                    "%d failed" % (name, impl, ran, cnt["ok"], cnt["refused"],
-                                   cnt["value"], cnt["skip"], cnt["FAIL"]))
+            text = ("%s %s: %d vectors, %d valid ok, %d invalid refused (%d of "
+                    "them because the API cannot take them), %d acceptable "
+                    "computed or refused, %d skipped, %d failed"
+                    % (name, impl, ran, cnt["ok"], cnt["refused"] + cnt["apiref"],
+                       cnt["apiref"], cnt["value"], cnt["skip"], cnt["FAIL"]))
             if cnt["known"]:
                 text += "; %d known failures (%s)" % (
                     cnt["known"], known.get("reason", ""))

@@ -12,6 +12,15 @@
   },
   "ecdh_secp521r1_ecpoint_test.json": {
    "refused": "compressed points are not supported: the public point must be uncompressed"
+  },
+  "rsa_signature_*_test.json": {
+   "value": "PKCS#1 v1.5 verification accepts a DigestInfo with or without the NULL parameter (br_rsa_pkcs1_sig_unpad: \"[ 05 00 ]\" is optional), as RFC 8017 note 1 of section 9.2 allows a decoder to do; a DigestInfo with another difference is refused"
+  },
+  "rsa_pkcs1_*_sig_gen_test.json": {
+   "value": "signing is deterministic: the signature of a weak hash (SHA-1, SHA-224) or a short signature, which Wycheproof calls acceptable, is made and equal to the expected one"
+  },
+  "rsa_oaep_misc_test.json": {
+   "value": "a ciphertext that is a small integer (the encoded message has many leading zeros) is decrypted and gives the expected message; refusing it is also allowed"
   }
  }
 }
