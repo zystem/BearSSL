@@ -110,7 +110,8 @@ MLKEM_FILES = ["mlkem_768_keygen_seed_test.json", "mlkem_768_encaps_test.json",
                "mlkem_768_semi_expanded_decaps_test.json", "mlkem_768_test.json"]
 
 FILES = (
-    ["aes_gcm_test.json", "aes_ccm_test.json", "aes_cbc_pkcs5_test.json", "chacha20_poly1305_test.json",
+    ["aes_gcm_test.json", "aes_ccm_test.json", "aes_cbc_pkcs5_test.json",
+     "aes_gmac_test.json", "chacha20_counter_test.json", "chacha20_poly1305_test.json",
      "x25519_test.json"]
     + ["hmac_%s_test.json" % h for h in HASHES]
     + ["hkdf_%s_test.json" % h for h in ("sha1", "sha256", "sha384", "sha512")]
@@ -213,6 +214,13 @@ def commands(name, j):
                        "chacha20_poly1305_test.json": "chapoly"}[name]
                 line = " ".join([cmd] + [hx(t[k]) for k in
                                          ("key", "iv", "aad", "msg", "ct", "tag")])
+            elif name == "aes_gmac_test.json":
+                # GMAC is GCM with the message as additional data and no text
+                line = " ".join(["gcm", hx(t["key"]), hx(t["iv"]), hx(t["msg"]),
+                                 "-", "-", hx(t["tag"])])
+            elif name == "chacha20_counter_test.json":
+                line = " ".join(["chactr", hx(t["key"]), hx(t["iv"]),
+                                 hx(t["initialCounter"]), hx(t["msg"]), hx(t.get("ct", ""))])
             elif name == "aes_cbc_pkcs5_test.json":
                 line = " ".join(["cbc"] + [hx(t[k]) for k in
                                            ("key", "iv", "msg", "ct")])
@@ -297,11 +305,22 @@ def judge(name, t, facts, g=None):
     """facts: dict of one implementation. Returns (kind, detail) where kind
     is 'ok', 'refused', 'value', 'skip' or 'FAIL'."""
     res = t["result"]
+    if name == "chacha20_counter_test.json" and (g or {}).get("algorithm") != "ChaCha20-IETF":
+        return "skip", "XChaCha20 (a 24-byte nonce, a 64-bit counter) is not implemented"
     if all(v == "-" for v in facts.values()):
         if res == "invalid":
             return "apiref", "refused by the API"
         return "skip", api_reason(name, g or {})
-    if name in ("aes_gcm_test.json", "aes_ccm_test.json",
+    if name == "chacha20_counter_test.json":
+        # The API cannot refuse: it returns the next counter, and a counter
+        # that wrapped (the data needs more blocks than are left) is seen
+        # by the caller from the value that comes back.
+        if res == "valid":
+            good = facts["ct"] == "1" and facts["cnt"] == "1"
+            return ("ok", "") if good else ("FAIL", "valid but %s" % facts)
+        return (("refused", "") if facts["wrap"] == "1" and facts["cnt"] == "1"
+                else ("FAIL", "invalid and the wrap of the counter is not seen: %s" % facts))
+    if name in ("aes_gcm_test.json", "aes_ccm_test.json", "aes_gmac_test.json",
                 "chacha20_poly1305_test.json"):
         good = facts.get("enc") == "1" and facts.get("dec") == "1" \
             and facts.get("pt") == "1"
