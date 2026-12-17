@@ -17,6 +17,10 @@
  *   x25519 PUBLIC PRIVATE SHARED       rc eq
  *   ecdh CURVE PUBLIC PRIVATE SHARED   rc eq
  *   ecdsa FORMAT CURVE DIGEST PUBLIC SIG   v     (FORMAT asn1 or raw)
+ *   rsavrfy HASH N E DIGEST SIG        v eq      (PKCS#1 v1.5 signature)
+ *   rsapss HASH MGFHASH SLEN N E DIGEST SIG   v   (RSASSA-PSS)
+ *   rsaoaep HASH MGFHASH N P Q DP DQ IQ LABEL CT MSG   dec pt
+ *   rsasign HASH N P Q DP DQ IQ DIGEST SIG   rc eq   (PKCS#1 v1.5 signing)
  */
 
 #include <stdio.h>
@@ -469,6 +473,227 @@ do_ecdsa(const char *format, const char *cn, bytes *a)
 	}
 }
 
+/* ---- RSA ---- */
+
+/* BR_MAX_RSA_SIZE of src/inner.h: a bigger modulus is refused by the API */
+#define WP_MAX_RSA   4096
+
+static const unsigned char *
+oid_by_hash(const char *n)
+{
+	if (!strcmp(n, "SHA-1")) {
+		return BR_HASH_OID_SHA1;
+	}
+	if (!strcmp(n, "SHA-224")) {
+		return BR_HASH_OID_SHA224;
+	}
+	if (!strcmp(n, "SHA-256")) {
+		return BR_HASH_OID_SHA256;
+	}
+	if (!strcmp(n, "SHA-384")) {
+		return BR_HASH_OID_SHA384;
+	}
+	if (!strcmp(n, "SHA-512")) {
+		return BR_HASH_OID_SHA512;
+	}
+	return NULL;
+}
+
+static size_t
+hash_size(const br_hash_class *h)
+{
+	return (h->desc >> BR_HASHDESC_OUT_OFF) & BR_HASHDESC_OUT_MASK;
+}
+
+static uint32_t
+bitlen_of(const bytes *n)
+{
+	size_t i = 0;
+	uint32_t b;
+	unsigned top;
+
+	while (i < n->n && n->p[i] == 0) {
+		i ++;
+	}
+	if (i == n->n) {
+		return 0;
+	}
+	top = n->p[i];
+	b = 0;
+	while (top != 0) {
+		b ++;
+		top >>= 1;
+	}
+	return (uint32_t)((n->n - i - 1) * 8) + b;
+}
+
+static void
+do_rsavrfy(const char *hn, bytes *a)
+{
+	const br_hash_class *h = hash_by_name(hn);
+	const unsigned char *oid = oid_by_hash(hn);
+	struct { const char *name; br_rsa_pkcs1_vrfy f; } impls[5];
+	size_t nimpl = 0, u;
+	br_rsa_public_key pk;
+	bytes *n = &a[0], *e = &a[1], *digest = &a[2], *sig = &a[3];
+
+	impls[nimpl].name = "i15"; impls[nimpl ++].f = &br_rsa_i15_pkcs1_vrfy;
+	impls[nimpl].name = "i31"; impls[nimpl ++].f = &br_rsa_i31_pkcs1_vrfy;
+	impls[nimpl].name = "i32"; impls[nimpl ++].f = &br_rsa_i32_pkcs1_vrfy;
+	if (br_rsa_i62_pkcs1_vrfy_get() != NULL) {
+		impls[nimpl].name = "i62";
+		impls[nimpl ++].f = br_rsa_i62_pkcs1_vrfy_get();
+	}
+	impls[nimpl].name = "default";
+	impls[nimpl ++].f = br_rsa_pkcs1_vrfy_get_default();
+	pk.n = n->p;
+	pk.nlen = n->n;
+	pk.e = e->p;
+	pk.elen = e->n;
+	for (u = 0; u < nimpl; u ++) {
+		unsigned char out[64];
+		uint32_t rc;
+
+		if (h == NULL || oid == NULL || bitlen_of(n) > WP_MAX_RSA) {
+			printf("%s v=- eq=-\n", impls[u].name);
+			continue;
+		}
+		memset(out, 0, sizeof out);
+		rc = impls[u].f(sig->p, sig->n, oid, hash_size(h), &pk, out);
+		printf("%s v=%u eq=%d\n", impls[u].name, (unsigned)rc,
+			rc == 1 && digest->n == hash_size(h)
+			&& eq(out, digest->p, digest->n));
+	}
+}
+
+static void
+do_rsapss(const char *hn, const char *mn, const char *slen_s, bytes *a)
+{
+	const br_hash_class *h = hash_by_name(hn), *m = hash_by_name(mn);
+	struct { const char *name; br_rsa_pss_vrfy f; } impls[5];
+	size_t nimpl = 0, u, slen = (size_t)strtoul(slen_s, NULL, 10);
+	br_rsa_public_key pk;
+	bytes *n = &a[0], *e = &a[1], *digest = &a[2], *sig = &a[3];
+
+	impls[nimpl].name = "i15"; impls[nimpl ++].f = &br_rsa_i15_pss_vrfy;
+	impls[nimpl].name = "i31"; impls[nimpl ++].f = &br_rsa_i31_pss_vrfy;
+	impls[nimpl].name = "i32"; impls[nimpl ++].f = &br_rsa_i32_pss_vrfy;
+	if (br_rsa_i62_pss_vrfy_get() != NULL) {
+		impls[nimpl].name = "i62";
+		impls[nimpl ++].f = br_rsa_i62_pss_vrfy_get();
+	}
+	impls[nimpl].name = "default";
+	impls[nimpl ++].f = br_rsa_pss_vrfy_get_default();
+	pk.n = n->p;
+	pk.nlen = n->n;
+	pk.e = e->p;
+	pk.elen = e->n;
+	for (u = 0; u < nimpl; u ++) {
+		uint32_t rc;
+
+		if (h == NULL || m == NULL || bitlen_of(n) > WP_MAX_RSA
+			|| digest->n != hash_size(h))
+		{
+			printf("%s v=-\n", impls[u].name);
+			continue;
+		}
+		rc = impls[u].f(sig->p, sig->n, h, m, digest->p, slen, &pk);
+		printf("%s v=%u\n", impls[u].name, (unsigned)rc);
+	}
+}
+
+static void
+set_sk(br_rsa_private_key *sk, bytes *n, bytes *p, bytes *q, bytes *dp,
+	bytes *dq, bytes *iq)
+{
+	sk->n_bitlen = bitlen_of(n);
+	sk->p = p->p;
+	sk->plen = p->n;
+	sk->q = q->p;
+	sk->qlen = q->n;
+	sk->dp = dp->p;
+	sk->dplen = dp->n;
+	sk->dq = dq->p;
+	sk->dqlen = dq->n;
+	sk->iq = iq->p;
+	sk->iqlen = iq->n;
+}
+
+static void
+do_rsaoaep(const char *hn, const char *mn, bytes *a)
+{
+	const br_hash_class *h = hash_by_name(hn);
+	struct { const char *name; br_rsa_oaep_decrypt f; } impls[5];
+	size_t nimpl = 0, u;
+	br_rsa_private_key sk;
+	bytes *n = &a[0], *label = &a[6], *ct = &a[7], *msg = &a[8];
+
+	impls[nimpl].name = "i15"; impls[nimpl ++].f = &br_rsa_i15_oaep_decrypt;
+	impls[nimpl].name = "i31"; impls[nimpl ++].f = &br_rsa_i31_oaep_decrypt;
+	impls[nimpl].name = "i32"; impls[nimpl ++].f = &br_rsa_i32_oaep_decrypt;
+	if (br_rsa_i62_oaep_decrypt_get() != NULL) {
+		impls[nimpl].name = "i62";
+		impls[nimpl ++].f = br_rsa_i62_oaep_decrypt_get();
+	}
+	impls[nimpl].name = "default";
+	impls[nimpl ++].f = br_rsa_oaep_decrypt_get_default();
+	set_sk(&sk, n, &a[1], &a[2], &a[3], &a[4], &a[5]);
+	for (u = 0; u < nimpl; u ++) {
+		unsigned char *buf;
+		size_t len;
+		uint32_t rc;
+
+		/* the API has one hash for the label and for MGF1 */
+		if (h == NULL || strcmp(hn, mn) != 0 || sk.n_bitlen > WP_MAX_RSA) {
+			printf("%s dec=- pt=-\n", impls[u].name);
+			continue;
+		}
+		buf = malloc(ct->n + 1);
+		memcpy(buf, ct->p, ct->n);
+		len = ct->n;
+		rc = impls[u].f(h, label->p, label->n, &sk, buf, &len);
+		printf("%s dec=%u pt=%d\n", impls[u].name, (unsigned)rc,
+			rc == 1 && len == msg->n && eq(buf, msg->p, len));
+		free(buf);
+	}
+}
+
+static void
+do_rsasign(const char *hn, bytes *a)
+{
+	const br_hash_class *h = hash_by_name(hn);
+	const unsigned char *oid = oid_by_hash(hn);
+	struct { const char *name; br_rsa_pkcs1_sign f; } impls[5];
+	size_t nimpl = 0, u;
+	br_rsa_private_key sk;
+	bytes *n = &a[0], *digest = &a[6], *sig = &a[7];
+
+	impls[nimpl].name = "i15"; impls[nimpl ++].f = &br_rsa_i15_pkcs1_sign;
+	impls[nimpl].name = "i31"; impls[nimpl ++].f = &br_rsa_i31_pkcs1_sign;
+	impls[nimpl].name = "i32"; impls[nimpl ++].f = &br_rsa_i32_pkcs1_sign;
+	if (br_rsa_i62_pkcs1_sign_get() != NULL) {
+		impls[nimpl].name = "i62";
+		impls[nimpl ++].f = br_rsa_i62_pkcs1_sign_get();
+	}
+	impls[nimpl].name = "default";
+	impls[nimpl ++].f = br_rsa_pkcs1_sign_get_default();
+	set_sk(&sk, n, &a[1], &a[2], &a[3], &a[4], &a[5]);
+	for (u = 0; u < nimpl; u ++) {
+		unsigned char *x;
+		uint32_t rc;
+
+		if (h == NULL || oid == NULL || sk.n_bitlen > WP_MAX_RSA) {
+			printf("%s rc=- eq=-\n", impls[u].name);
+			continue;
+		}
+		x = malloc(n->n + 1);
+		rc = impls[u].f(oid, digest->p, digest->n, &sk, x);
+		printf("%s rc=%u eq=%d\n", impls[u].name, (unsigned)rc,
+			rc == 1 && sig->n == n->n && eq(x, sig->p, sig->n));
+		free(x);
+	}
+}
+
 int
 main(void)
 {
@@ -477,12 +702,12 @@ main(void)
 	ssize_t got;
 
 	while ((got = getline(&line, &cap, stdin)) > 0) {
-		char *tok[12];
-		bytes args[8];
+		char *tok[16];
+		bytes args[12];
 		size_t nt = 0, i;
 		char *p = line, *save;
 
-		for (p = strtok_r(line, " \t\r\n", &save); p != NULL && nt < 12;
+		for (p = strtok_r(line, " \t\r\n", &save); p != NULL && nt < 16;
 			p = strtok_r(NULL, " \t\r\n", &save))
 		{
 			tok[nt ++] = p;
@@ -532,11 +757,31 @@ main(void)
 				args[i] = unhex(tok[i + 3]);
 			}
 			do_ecdsa(tok[1], tok[2], args);
+		} else if (!strcmp(tok[0], "rsavrfy") && nt == 6) {
+			for (i = 0; i < 4; i ++) {
+				args[i] = unhex(tok[i + 2]);
+			}
+			do_rsavrfy(tok[1], args);
+		} else if (!strcmp(tok[0], "rsapss") && nt == 8) {
+			for (i = 0; i < 4; i ++) {
+				args[i] = unhex(tok[i + 4]);
+			}
+			do_rsapss(tok[1], tok[2], tok[3], args);
+		} else if (!strcmp(tok[0], "rsaoaep") && nt == 12) {
+			for (i = 0; i < 9; i ++) {
+				args[i] = unhex(tok[i + 3]);
+			}
+			do_rsaoaep(tok[1], tok[2], args);
+		} else if (!strcmp(tok[0], "rsasign") && nt == 10) {
+			for (i = 0; i < 8; i ++) {
+				args[i] = unhex(tok[i + 2]);
+			}
+			do_rsasign(tok[1], args);
 		} else {
 			fprintf(stderr, "bad command line\n");
 			return 2;
 		}
-		for (i = 0; i < 8; i ++) {
+		for (i = 0; i < 12; i ++) {
 			free(args[i].p);
 		}
 		printf(".\n");
