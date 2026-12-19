@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-19): constant time of the secret-dependent code under Valgrind
+
+- New `test/ct_check.c` and `test/ct_check.py` (JUnit XML) and a job `ct-check` of `ci.yml` that runs on every pull request: the secret inputs are marked undefined and memcheck reports a branch or an address that depends on them (the method of ctgrind). 50 modes: AES `ct` and `ct64`, 3DES `ct`, ChaCha20, Poly1305, GCM with the three GHASH, CCM, HMAC, the HMAC-DRBG, the RSA private operations (`i15`, `i31`, `i32`, `i62`) and PKCS#1 signing, `br_rsa_ssl_decrypt`, and the elliptic curves P-256, P-384, P-521 and Curve25519; four controls (a branch on a secret byte, the table-based AES and 3DES) that must be reported.
+- Run on 2026-12-19 on x86-64 (Valgrind 3.22.0): gcc 13 at `-O0` to `-Os`: 0 reports in the 50 modes, the controls reported. Seen to fail when a lookup indexed by a key byte is put into `br_chacha20_ct_run`. No fault of the code found.
+- Not run: clang 18. At `-O1` and above Valgrind reports 63 of 250 cases (RSA and the elliptic curves, see `docs/testing.md`); they are not classified yet, and the job says so in its result. The RSA test treats the length of the key's factors as public, as the code does. Not covered: the signing of ECDSA, PSS and OAEP, the CBC record layer, the TLS 1.3 handshake. Not run: arm64.
+
 ### Tests (2026-12-19): the vectors of Wycheproof for ECDH with keys in DER and PEM
 
 - `test/wycheproof/run.py` runs `ecdh_secp{256,384,521}r1_test.json` (the public key as a DER SubjectPublicKeyInfo) and `ecdh_secp{256,384,521}r1_pem_test.json` (both keys as PEM, the private one as PKCS#8): 612, 1047 and 916 vectors per file, on every ECDH implementation that has the curve. The public key goes through the X.509 decoder (inside a minimal certificate: the library has no decoder of a lone SubjectPublicKeyInfo), the private key through the key decoder and the PEM decoder. A key that does not decode, is on another curve than the vector's, or fails the ECDH is refused.
