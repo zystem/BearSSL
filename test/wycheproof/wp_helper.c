@@ -20,6 +20,11 @@
  *   hkdf HASH IKM SALT INFO SIZE OKM   n eq
  *   x25519 PUBLIC PRIVATE SHARED       rc eq
  *   ecdh CURVE PUBLIC PRIVATE SHARED   rc eq
+ *   ecdhspki CURVE SPKI PRIVATE SHARED dec cv rc eq  (public key as a DER
+ *                                      SubjectPublicKeyInfo, private key as an
+ *                                      integer)
+ *   ecdhpem CURVE PUBPEM PRIVPEM SHARED   dec cv rc eq  (both keys as PEM
+ *                                      text, given in hex)
  *   ecdsa FORMAT CURVE DIGEST PUBLIC SIG   v     (FORMAT asn1 or raw)
  *   rsavrfy HASH N E DIGEST SIG        v eq      (PKCS#1 v1.5 signature)
  *   rsapss HASH MGFHASH SLEN N E DIGEST SIG   v   (RSASSA-PSS)
@@ -626,13 +631,10 @@ curve_id(const char *n)
 	return -1;
 }
 
-static void
-do_ecdh(const char *cn, bytes *a)
+static size_t
+ec_impl_list(const br_ec_impl **impls, const char **names)
 {
-	const br_ec_impl *impls[8];
-	const char *names[8];
-	size_t n = 0, u;
-	int curve = curve_id(cn);
+	size_t n = 0;
 
 	impls[n] = &br_ec_prime_i15; names[n ++] = "prime_i15";
 	impls[n] = &br_ec_prime_i31; names[n ++] = "prime_i31";
@@ -646,6 +648,18 @@ do_ecdh(const char *cn, bytes *a)
 	if (br_ec_p256_m64_get() != NULL) {
 		impls[n] = br_ec_p256_m64_get(); names[n ++] = "p256_m64";
 	}
+	return n;
+}
+
+static void
+do_ecdh(const char *cn, bytes *a)
+{
+	const br_ec_impl *impls[8];
+	const char *names[8];
+	size_t n, u;
+	int curve = curve_id(cn);
+
+	n = ec_impl_list(impls, names);
 	for (u = 0; u < n; u ++) {
 		unsigned char buf[256];
 		uint32_t rc;
@@ -666,6 +680,264 @@ do_ecdh(const char *cn, bytes *a)
 			rc == 1 && a[2].n == flen && buf[0] == 4
 			&& eq(buf + 1, a[2].p, flen));
 	}
+}
+
+/*
+ * ECDH with keys in DER or PEM. BearSSL has no decoder of a lone
+ * SubjectPublicKeyInfo, so the public key is given to the X.509 decoder
+ * inside a minimal certificate, the way a key reaches the library in a
+ * handshake. A private key (PKCS#8 or SEC1) goes to the key decoder.
+ * Facts: dec = the keys decoded, cv = the curve of the public key is the
+ * curve of the vector (a key of another curve is a caller's check:
+ * the caller compares the curves), rc, eq = the shared secret.
+ */
+
+static size_t
+put_len(unsigned char *p, size_t len)
+{
+	if (len < 128) {
+		p[0] = (unsigned char)len;
+		return 1;
+	}
+	if (len < 256) {
+		p[0] = 0x81;
+		p[1] = (unsigned char)len;
+		return 2;
+	}
+	p[0] = 0x82;
+	p[1] = (unsigned char)(len >> 8);
+	p[2] = (unsigned char)len;
+	return 3;
+}
+
+/* A certificate around an SPKI; the signature is not checked by the decoder. */
+static unsigned char *
+wrap_spki(const unsigned char *spki, size_t n, size_t *outlen)
+{
+	static const unsigned char head[] = {
+		0xA0, 0x03, 0x02, 0x01, 0x02,		/* version 3 */
+		0x02, 0x01, 0x01,			/* serial */
+		0x30, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02
+	};
+	static const unsigned char name[] = {
+		0x30, 0x0C, 0x31, 0x0A, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03,
+		0x0C, 0x01, 0x61, 0x00, 0x00
+	};
+	static const unsigned char valid[] = {
+		0x30, 0x1E,
+		0x17, 0x0D, '7', '0', '0', '1', '0', '1', '0', '0', '0', '0', '0', '0', 'Z',
+		0x17, 0x0D, '9', '9', '1', '2', '3', '1', '2', '3', '5', '9', '5', '9', 'Z'
+	};
+	static const unsigned char tail[] = {
+		0x30, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02,
+		0x03, 0x01, 0x00
+	};
+	unsigned char *tbs, *cert;
+	size_t tl, tll, cl, cll;
+
+	tbs = malloc(sizeof head + 2 * 14 + sizeof valid + n + 8);
+	tl = 0;
+	memcpy(tbs + tl, head, sizeof head);
+	tl += sizeof head;
+	memcpy(tbs + tl, name, 14);		/* issuer */
+	tl += 14;
+	memcpy(tbs + tl, valid, sizeof valid);
+	tl += sizeof valid;
+	memcpy(tbs + tl, name, 14);		/* subject */
+	tl += 14;
+	memcpy(tbs + tl, spki, n);
+	tl += n;
+	cert = malloc(tl + sizeof tail + 16);
+	cl = 0;
+	cert[cl ++] = 0x30;
+	{
+		unsigned char l1[3], l2[3];
+		size_t a1 = put_len(l1, tl);
+		size_t a2;
+
+		tll = tl + 1 + a1;		/* TBSCertificate with header */
+		a2 = put_len(l2, tll + sizeof tail);
+		memcpy(cert + cl, l2, a2);
+		cl += a2;
+		cert[cl ++] = 0x30;
+		memcpy(cert + cl, l1, a1);
+		cl += a1;
+	}
+	memcpy(cert + cl, tbs, tl);
+	cl += tl;
+	memcpy(cert + cl, tail, sizeof tail);
+	cl += sizeof tail;
+	cll = cl;
+	free(tbs);
+	*outlen = cll;
+	return cert;
+}
+
+static void
+dn_sink(void *ctx, const void *buf, size_t len)
+{
+	(void)ctx;
+	(void)buf;
+	(void)len;
+}
+
+/* 1 if the SPKI decoded to an EC key: curve, point out. */
+static int
+decode_spki(const unsigned char *spki, size_t n, int *curve,
+	unsigned char *q, size_t *qlen)
+{
+	br_x509_decoder_context dc;
+	unsigned char *cert;
+	size_t cl;
+	const br_x509_pkey *pk;
+
+	cert = wrap_spki(spki, n, &cl);
+	br_x509_decoder_init(&dc, dn_sink, NULL);
+	br_x509_decoder_push(&dc, cert, cl);
+	free(cert);
+	pk = br_x509_decoder_get_pkey(&dc);
+	if (pk == NULL || pk->key_type != BR_KEYTYPE_EC
+		|| pk->key.ec.qlen > 133)
+	{
+		return 0;
+	}
+	*curve = pk->key.ec.curve;
+	memcpy(q, pk->key.ec.q, pk->key.ec.qlen);
+	*qlen = pk->key.ec.qlen;
+	return 1;
+}
+
+typedef struct {
+	unsigned char *buf;
+	size_t len;
+} pem_out;
+
+static void
+pem_sink(void *ctx, const void *data, size_t len)
+{
+	pem_out *o = ctx;
+
+	o->buf = realloc(o->buf, o->len + len + 1);
+	memcpy(o->buf + o->len, data, len);
+	o->len += len;
+}
+
+/* The DER bytes of the single PEM object whose name is `want`; 1 on success. */
+static int
+pem_one(const unsigned char *text, size_t n, const char *want, pem_out *o)
+{
+	br_pem_decoder_context pc;
+	size_t off = 0;
+	int objs = 0, bad = 0;
+
+	o->buf = NULL;
+	o->len = 0;
+	br_pem_decoder_init(&pc);
+	while (off < n) {
+		int ev;
+
+		off += br_pem_decoder_push(&pc, text + off, n - off);
+		ev = br_pem_decoder_event(&pc);
+		if (ev == BR_PEM_BEGIN_OBJ) {
+			if (strcmp(br_pem_decoder_name(&pc), want) != 0) {
+				bad = 1;
+			}
+			br_pem_decoder_setdest(&pc, pem_sink, o);
+		} else if (ev == BR_PEM_END_OBJ) {
+			objs ++;
+		} else if (ev == BR_PEM_ERROR) {
+			bad = 1;
+		}
+	}
+	/* the decoder may hold one more event after the last byte */
+	{
+		int ev = br_pem_decoder_event(&pc);
+
+		if (ev == BR_PEM_END_OBJ) {
+			objs ++;
+		} else if (ev == BR_PEM_ERROR) {
+			bad = 1;
+		}
+	}
+	return objs == 1 && !bad;
+}
+
+static void
+ecdh_der_facts(const char *cn, int dec, int pcurve, const unsigned char *q,
+	size_t qlen, const unsigned char *x, size_t xlen, bytes *shared)
+{
+	const br_ec_impl *impls[8];
+	const char *names[8];
+	size_t n, u;
+	int curve = curve_id(cn), cv = dec && pcurve == curve;
+
+	n = ec_impl_list(impls, names);
+	for (u = 0; u < n; u ++) {
+		unsigned char buf[256];
+		uint32_t rc = 0;
+		size_t flen;
+		int e = 0;
+
+		if (curve < 0 || ((impls[u]->supported_curves >> curve) & 1) == 0) {
+			printf("%s dec=- cv=- rc=- eq=-\n", names[u]);
+			continue;
+		}
+		if (dec && cv && qlen <= sizeof buf) {
+			memcpy(buf, q, qlen);
+			rc = impls[u]->mul(buf, qlen, x, xlen, curve);
+			flen = (qlen - 1) / 2;
+			e = rc == 1 && shared->n == flen && buf[0] == 4
+				&& eq(buf + 1, shared->p, flen);
+		}
+		printf("%s dec=%d cv=%d rc=%u eq=%d\n", names[u], dec, cv,
+			(unsigned)rc, e);
+	}
+}
+
+static void
+do_ecdhspki(const char *cn, bytes *a)
+{
+	unsigned char q[134];
+	size_t qlen = 0;
+	int pcurve = -1, dec;
+
+	dec = decode_spki(a[0].p, a[0].n, &pcurve, q, &qlen);
+	ecdh_der_facts(cn, dec, pcurve, q, qlen, a[1].p, a[1].n, &a[2]);
+}
+
+static void
+do_ecdhpem(const char *cn, bytes *a)
+{
+	unsigned char q[134];
+	size_t qlen = 0;
+	int pcurve = -1, dec = 0;
+	pem_out pub, prv;
+	br_skey_decoder_context sc;
+	const br_ec_private_key *sk = NULL;
+
+	if (pem_one(a[0].p, a[0].n, "PUBLIC KEY", &pub)
+		&& decode_spki(pub.buf, pub.len, &pcurve, q, &qlen))
+	{
+		if (pem_one(a[1].p, a[1].n, "PRIVATE KEY", &prv)) {
+			br_skey_decoder_init(&sc);
+			br_skey_decoder_push(&sc, prv.buf, prv.len);
+			if (br_skey_decoder_last_error(&sc) == 0
+				&& br_skey_decoder_key_type(&sc) == BR_KEYTYPE_EC)
+			{
+				sk = br_skey_decoder_get_ec(&sc);
+			}
+		}
+		free(prv.buf);
+		/* the private key must be on the curve of the vector too */
+		dec = sk != NULL && sk->curve == curve_id(cn);
+	} else {
+		free(pub.buf);
+		ecdh_der_facts(cn, 0, -1, q, 0, NULL, 0, &a[2]);
+		return;
+	}
+	free(pub.buf);
+	ecdh_der_facts(cn, dec, pcurve, q, qlen, dec ? sk->x : NULL,
+		dec ? sk->xlen : 0, &a[2]);
 }
 
 static void
@@ -1011,6 +1283,16 @@ main(void)
 				args[i] = unhex(tok[i + 2]);
 			}
 			do_ecdh(tok[1], args);
+		} else if (!strcmp(tok[0], "ecdhspki") && nt == 5) {
+			for (i = 0; i < 3; i ++) {
+				args[i] = unhex(tok[i + 2]);
+			}
+			do_ecdhspki(tok[1], args);
+		} else if (!strcmp(tok[0], "ecdhpem") && nt == 5) {
+			for (i = 0; i < 3; i ++) {
+				args[i] = unhex(tok[i + 2]);
+			}
+			do_ecdhpem(tok[1], args);
 		} else if (!strcmp(tok[0], "ecdsa") && nt == 6) {
 			for (i = 0; i < 3; i ++) {
 				args[i] = unhex(tok[i + 3]);

@@ -106,6 +106,19 @@ for _n in (512, 1024):
         NOT_RUN["mlkem_%d_%s_test.json" % (_n, _f)] = "only ML-KEM-768 is implemented"
     NOT_RUN["mlkem_%d_test.json" % _n] = "only ML-KEM-768 is implemented"
 
+ECDH_KEY_FILES = ["ecdh_secp%dr1_test.json" % n for n in (256, 384, 521)] + [
+    "ecdh_secp%dr1_pem_test.json" % n for n in (256, 384, 521)]
+for _f in ["ecdh_brainpoolP%dr1_test.json" % n for n in (224, 256, 320, 384, 512)] + [
+        "ecdh_secp224r1_test.json", "ecdh_secp224r1_pem_test.json",
+        "ecdh_secp224r1_ecpoint_test.json", "ecdh_secp256k1_test.json"]:
+    NOT_RUN[_f] = "the curve is not implemented (BearSSL has P-256, P-384, P-521, Curve25519 and Curve448)"
+for _f in ["ecdh_sect%d%s1_test.json" % (n, t) for n, t in
+           ((283, "k"), (283, "r"), (409, "k"), (409, "r"), (571, "k"), (571, "r"))]:
+    NOT_RUN[_f] = "the curve is not implemented (binary curves)"
+for _f in ["ecdh_secp256k1_webcrypto_test.json"] + [
+        "ecdh_secp%dr1_webcrypto_test.json" % n for n in (256, 384, 521)]:
+    NOT_RUN[_f] = "keys as JSON Web Keys: the library has no JWK decoder"
+
 MLKEM_FILES = ["mlkem_768_keygen_seed_test.json", "mlkem_768_encaps_test.json",
                "mlkem_768_semi_expanded_decaps_test.json", "mlkem_768_test.json"]
 
@@ -122,7 +135,7 @@ FILES = (
        "ecdsa_secp384r1_sha384_p1363_test.json", "ecdsa_secp384r1_sha512_test.json",
        "ecdsa_secp384r1_sha512_p1363_test.json", "ecdsa_secp521r1_sha512_test.json",
        "ecdsa_secp521r1_sha512_p1363_test.json"]
-    + RSA_FILES + MLKEM_FILES + sorted(NOT_RUN)
+    + ECDH_KEY_FILES + RSA_FILES + MLKEM_FILES + sorted(NOT_RUN)
 )
 
 
@@ -244,6 +257,12 @@ def commands(name, j):
             elif name == "x25519_test.json":
                 line = " ".join(["x25519", hx(t["public"]), hx(t["private"]),
                                  hx(t["shared"])])
+            elif name.endswith("r1_test.json") and name.startswith("ecdh_"):
+                line = " ".join(["ecdhspki", g["curve"], hx(t["public"]),
+                                 hx(hexint(t["private"])), hx(t["shared"])])
+            elif name.endswith("r1_pem_test.json") and name.startswith("ecdh_"):
+                line = " ".join(["ecdhpem", g["curve"], hx(t["public"].encode().hex()),
+                                 hx(t["private"].encode().hex()), hx(t["shared"])])
             elif name.startswith("ecdh_"):
                 line = " ".join(["ecdh", g["curve"], hx(t["public"]),
                                  hx(hexint(t["private"])), hx(t["shared"])])
@@ -366,6 +385,22 @@ def judge(name, t, facts, g=None):
             return ("ok", "") if good else ("FAIL", "valid but %s" % facts)
         return (("refused", "") if not good
                 else ("FAIL", "invalid but accepted"))
+    elif name.startswith("ecdh_") and (name.endswith("r1_test.json")
+                                       or name.endswith("r1_pem_test.json")):
+        # the keys are decoded by the library; refused when a key does not
+        # decode, is on another curve than the vector's, or the ECDH fails
+        ok = all(facts[k] == "1" for k in ("dec", "cv", "rc", "eq"))
+        taken = all(facts[k] == "1" for k in ("dec", "cv", "rc"))
+        if res == "valid":
+            return ("ok", "") if ok else ("FAIL", "valid but %s" % facts)
+        if res == "invalid":
+            return (("refused", "") if not taken
+                    else ("FAIL", "invalid but accepted: %s" % facts))
+        if ok:
+            return "value", ""
+        if not taken:
+            return "refused", ""
+        return "FAIL", "acceptable, accepted with another value: %s" % facts
     elif name == "x25519_test.json" or name.startswith("ecdh_"):
         ok = facts["rc"] == "1" and facts["eq"] == "1"
         if res == "valid":
