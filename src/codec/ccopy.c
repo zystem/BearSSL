@@ -36,9 +36,15 @@ br_ccopy(uint32_t ctl, void *dst, const void *src, size_t len)
 	while (len -- > 0) {
 		uint32_t x, y;
 
+		/*
+		 * The barrier on x ^ y keeps clang from vectorising this
+		 * loop into (mask & x) | (~mask & y): that form is also
+		 * constant-time, but it hides from a Valgrind-based check
+		 * that x and y are equal in the bytes that are not changed.
+		 */
 		x = *s ++;
 		y = *d;
-		*d = MUX(ctl, x, y);
+		*d = y ^ (-ctl & CTBARRIER(x ^ y));
 		d ++;
 	}
 }

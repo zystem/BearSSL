@@ -244,8 +244,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends valgrind
       - name: Constant time under Valgrind (JUnit XML)
         run: >-
-          python3 -I test/ct_check.py --cc gcc -o ct_check.xml
-          --not-run "clang-18=63 of 250 cases are reported by Valgrind (clang -O1 and above: rsa, ec; none at -O0) and have not been classified as leaks of the code or as false reports of memcheck"
+          python3 -I test/ct_check.py -o ct_check.xml
 
   # the vectors of Wycheproof (pinned by commit, each file by SHA-256) against every implementation of AES-GCM,
   # AES-CCM, ChaCha20-Poly1305, HMAC, HKDF, X25519, ECDH and ECDSA; fetched from GitHub (JUnit XML)
