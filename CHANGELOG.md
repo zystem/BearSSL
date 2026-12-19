@@ -4,6 +4,13 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-19): the vectors of Wycheproof for ECDH with keys in DER and PEM
+
+- `test/wycheproof/run.py` runs `ecdh_secp{256,384,521}r1_test.json` (the public key as a DER SubjectPublicKeyInfo) and `ecdh_secp{256,384,521}r1_pem_test.json` (both keys as PEM, the private one as PKCS#8): 612, 1047 and 916 vectors per file, on every ECDH implementation that has the curve. The public key goes through the X.509 decoder (inside a minimal certificate: the library has no decoder of a lone SubjectPublicKeyInfo), the private key through the key decoder and the PEM decoder. A key that does not decode, is on another curve than the vector's, or fails the ECDH is refused.
+- All valid vectors pass and every invalid one is refused (explicit curve parameters, other curves, points not on the curve, compressed points, a modified structure). Of the Wycheproof vectors with the result `acceptable` the library refuses all but 10 per file (8 for P-521): the ASN.1 length reader of the X.509 decoder (`read-length` in `src/x509/asn1.t0`) does not check that a length is minimal, so a long form for a short length or a leading 0 byte in a length of the key's sequence, OID or bit string is accepted. This is the reader that decodes certificates; it is recorded as a decision in `decisions.json`, not changed.
+- The files of curves that are not implemented (brainpool, secp224r1, secp256k1, the binary curves) and the JSON Web Key files are counted as not run, with the reason (19 files).
+- Run on 2026-12-19 on x86-64: 483 cases (416 before), 0 failed. Seen to fail when the base64 character `+` is decoded as `/` in `src/codec/pemdec.c` (305 vectors per implementation in each PEM file). Not run: arm64.
+
 ### Tests (2026-12-17): the vectors of Wycheproof for AES-GMAC and ChaCha20 with a counter
 
 - `test/wycheproof/run.py` runs `aes_gmac_test.json` (414 vectors: keys of 128, 192 and 256 bits, IVs of 12 and 16 bytes, 324 modified tags) as AES-GCM with the message as additional data and no text, on every GCM implementation of the build; valid tags must verify and modified ones must be refused.

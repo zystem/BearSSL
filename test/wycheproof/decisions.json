@@ -21,6 +21,14 @@
   },
   "rsa_oaep_misc_test.json": {
    "value": "a ciphertext that is a small integer (the encoded message has many leading zeros) is decrypted and gives the expected message; refusing it is also allowed"
+  },
+  "ecdh_secp*r1_test.json": {
+   "value": "the ASN.1 length reader of the X.509 decoder accepts a length that is not minimal: the long form for a short length, or a leading 0 byte in the length (10 vectors per file: in the sequence, the OID and the bit string of the key). Everything else that is not DER is refused. A strict DER decoder would also refuse these; the lenient one is by design (src/x509/asn1.t0, the same reader decodes certificates) and is recorded here, not mended",
+   "refused": "a key with explicit curve parameters (UnnamedCurve), a compressed point, and a key with a malformed ASN.1 structure (tags, lengths, truncation, garbage) is refused by the decoder: the library has named curves only and an uncompressed point"
+  },
+  "ecdh_secp*r1_pem_test.json": {
+   "value": "the ASN.1 length reader of the X.509 decoder accepts a length that is not minimal: the long form for a short length, or a leading 0 byte in the length (10 vectors per file: in the sequence, the OID and the bit string of the key). Everything else that is not DER is refused. A strict DER decoder would also refuse these; the lenient one is by design (src/x509/asn1.t0, the same reader decodes certificates) and is recorded here, not mended",
+   "refused": "a key with explicit curve parameters (UnnamedCurve), a compressed point, and a key with a malformed ASN.1 structure (tags, lengths, truncation, garbage) is refused by the decoder: the library has named curves only and an uncompressed point"
   }
  }
 }
