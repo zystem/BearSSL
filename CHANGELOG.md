@@ -4,6 +4,10 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Changed (2026-12-20): `tools/fuzz.py` runs at most 4 jobs for each target by default
+
+- The default of `--jobs` is the number of CPUs, at most 4 (it was 8): the Buildbot runner passes no `--jobs`, and up to two builds can run on one 8-CPU node. `--jobs` still sets any number. Run on 2026-12-20: `python3 -I test/fuzz_entry_test.py` (6 of 6 cases). **Not run:** a fuzz run with the new default.
+
 ### Tests (2026-12-20): one entry point for the long fuzz run
 
 - New `tools/fuzz.py`: `python3 -I tools/fuzz.py --seconds N --corpus DIR --crashes DIR --junit FILE [--jobs J]`. It builds the two targets (`test/fuzz/build.py`), fuzzes the client and the server engine for N/2 seconds each, keeps the corpus in `DIR/<target>/` (seeded when empty, merged with `-merge=1` at the end), writes each failing input to `DIR/<target>/` of `--crashes` and replays the saved ones first, and writes JUnit XML with one case for each target and the properties `seconds_requested`, `seconds_measured`, `execs` and `corpus_files`. Exit 0 only if no target failed and each one measured at least 90 % of its seconds. It stops when `vm.mmap_rnd_bits` is above 28. The weekly `fuzz.yml` and `test/fuzz/run.py` are not changed.
