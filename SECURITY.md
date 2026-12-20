@@ -14,7 +14,7 @@ This library protects network connections, so a report of a weakness is welcome 
 - **Acknowledgement** within 7 days of a report; an assessment (confirmed, not reproducible, not a vulnerability) within 14 days.
 - **Fix**: a confirmed problem is fixed and tested first; for High and Critical severity the target is a release within 30 days, for the rest the next release. The reporter is told when the fix is ready.
 - **Disclosure**: after the fix is released, or after 90 days from the report if no fix is possible, whichever is first (earlier by agreement). The problem is then described in [CHANGELOG.md](CHANGELOG.md) and in a GitHub security advisory, with the people who reported it named if they wish. The data about found vulnerabilities is public there.
-- **Contact**: the private vulnerability reporting of this repository is the security contact. The project has one maintainer ([GOVERNANCE.md](GOVERNANCE.md)); if a report is not acknowledged within 7 days, open a **public issue that holds no details** ("security contact request") and it will be answered with a private way to send the report.
+- **Contact**: the private vulnerability reporting of this repository is the security contact. The private reports reach the owner only, the second maintainer has no access to them ([GOVERNANCE.md](GOVERNANCE.md)); if a report is not acknowledged within 7 days, open a **public issue that holds no details** ("security contact request") and it will be answered with a private way to send the report.
 
 ## What is supported
 
