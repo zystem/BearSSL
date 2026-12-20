@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * ML-KEM-768 against the NIST ACVP vectors: the program for
  * test/mlkem_acvp.py. It reads lines on its standard input, each a word

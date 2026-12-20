@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * A fixed TLS 1.3 session for the fuzzing targets and the seed generator:
  * a ticket of 32 bytes and a PSK for TLS_AES_128_GCM_SHA256.

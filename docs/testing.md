@@ -48,6 +48,8 @@ The X.509 test vectors of `test/x509` are text (a PEM-like block with Base64; `r
 
 `python3 -I test/style_check.py` checks that no binary file is tracked in the repository, and tabs, trailing white space and the line length of the C files the fork added (CI step "Coding standard"); run on 2026-11-20: ok.
 
+`python3 -I test/license_check.py [-o FILE]` checks that each tracked C, header, Python, Go, T0 and C# file under `inc/`, `src/`, `test/`, `tools/`, `samples/` and `T0/` has a copyright line and a licence statement (the MIT text or an `SPDX-License-Identifier:` line) in its first 40 lines, and that a file without them is refused (a control case). Two upstream files have no header in upstream either and are named in the script with the reason (`T0/SType.cs`, `T0/kern.t0`); the run prints how many files it let pass. CI step "Copyright and licence line"; run on 2026-12-20: 8 of 8 cases, 459 files checked.
+
 ## After the fixes of 2026-11-21
 
 Run on 2026-11-21 after the fixes in [conformance.md](conformance.md): `testcrypto all` and `testx509` also under AddressSanitizer + UndefinedBehaviorSanitizer (exit 0); both fuzz targets for 10 minutes with 4 workers each (no artifact); `python3 -I test/interop_server13.py`, 46 cases with OpenSSL, GnuTLS and Go; `sh test/tlsfuzzer/run.sh`.

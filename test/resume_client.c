@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * TLS 1.3 session resumption against a server: connects twice, the second
  * time with the ticket that the first connection brought. For the

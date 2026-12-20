@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Validate SPDX documents with the SPDX project's own validator
 (`pyspdxtools` of the PyPI package spdx-tools) and show that it can fail.
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Build OpenSSL 3.5 from its source release, for the interop test of
 X25519MLKEM768 (test/interop_openssl35_mlkem.py).
 

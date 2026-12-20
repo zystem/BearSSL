@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 // Command govectors makes ML-KEM-768 vectors with Go's crypto/mlkem, an
 // implementation independent of mlkem-native, for test/test_crypto.c.
 //

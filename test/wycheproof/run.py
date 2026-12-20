@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Run the vectors of Wycheproof (https://github.com/C2SP/wycheproof, JSON
 files of testvectors_v1) against this library.
 

@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /* A 2048-bit RSA key made with `openssl genrsa 2048` for test/ct_check.c
  * (a test key, used nowhere else). */
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Coverage of src/ (gcov) by testcrypto, testx509 and the interoperability
 scripts (the peers that are installed: openssl, and gnutls and go if there).
 

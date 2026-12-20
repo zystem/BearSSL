@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /* Test key and certificate for the fuzzing targets (P-256, self-signed,
  * generated for this purpose; not a secret). */
 static const unsigned char FUZZ_CERT[406] = {

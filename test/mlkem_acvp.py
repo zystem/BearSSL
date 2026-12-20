@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """ML-KEM-768 against the NIST ACVP vectors (usnistgov/ACVP-Server, the
 files ML-KEM-keyGen-FIPS203 and ML-KEM-encapDecap-FIPS203, prompt.json and
 expectedResults.json, only the groups of ML-KEM-768).

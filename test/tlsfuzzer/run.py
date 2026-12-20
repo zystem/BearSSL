@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Runs scripts of tlsfuzzer (https://github.com/tlsfuzzer/tlsfuzzer) against
 the TLS 1.3 server of this tree. Needs git, python3 (with venv), a C compiler,
 network access (it fetches tlsfuzzer, tlslite-ng and the python package

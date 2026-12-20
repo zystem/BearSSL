@@ -4,6 +4,11 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Documents (2026-12-20): a copyright line and a licence statement in every source file
+
+- 38 files of this fork (tests, `tools/fuzz.py`, `samples/tls13.h`, the Go test programs) got `SPDX-License-Identifier: MIT` and `Copyright (c) 2026 BearSSL TLS 1.3 fork contributors`. The T0 compiler writes the same two lines and the copyright of Thomas Pornin into the six generated files (`T0/T0Comp.cs`; `make T0` gave no other change in `src/`). New `test/license_check.py` (JUnit XML, CI step) fails when a source file has none; two upstream files without a header (`T0/SType.cs`, `T0/kern.t0`) are named in it with the reason. This closes the OpenSSF criteria `copyright_per_file` and `license_per_file`.
+- Run on 2026-12-20 (Linux x86-64): `test/license_check.py` 8 of 8; `make T0` (Mono) changed only the headers of the six files; the build with `-W -Wall -Werror -Os -fPIC` (gcc, clang); `testcrypto all`, `testx509`, `docs_check.py` 280 of 280, `style_check.py` 16 of 16. **Not run:** on a GitHub runner.
+
 ### Tests (2026-12-20): `--cache` for `tools/fuzz.py`
 
 - `tools/fuzz.py --cache DIR`: the build of the targets (`DIR/build-fuzz`) and of the library and the generator for the seeds (`DIR/lib`) go under `DIR`, a folder that may be wiped at any time, and nothing is built in the repository; `BUILD` does not move them then. Without `--cache` nothing changes. `test/fuzz/mkseeds.py` reads `BUILD` for the folder of `libbearssl.a` and `seedgen` (default `build`). New case `case_locations` in `test/fuzz_entry_test.py` (7 of 7).

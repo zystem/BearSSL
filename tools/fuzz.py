@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """The one entry point of the long fuzz run of this repository.
 
     python3 -I tools/fuzz.py --seconds N --corpus DIR --crashes DIR --junit FILE [--jobs J]

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """X25519MLKEM768 against Go's crypto/tls (Go 1.24 or later), both roles.
 
 The Go peer (test/interop_go) is set to X25519MLKEM768 only, so a handshake

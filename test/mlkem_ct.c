@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * Constant-time check of ML-KEM-768 under Valgrind (the method of ctgrind):
  * the secret inputs are marked as undefined, so memcheck reports a branch

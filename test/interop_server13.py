@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Interoperability of the TLS 1.3 server and client (build/brssl) with other
 implementations: OpenSSL (s_client, s_server), GnuTLS (gnutls-cli,
 gnutls-serv) and Go (programs in test/interop_go).

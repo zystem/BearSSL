@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * What a TLS 1.3 connection costs in memory, and how fast the record layer
  * is: the sizes of the contexts and of the buffers, the stack that the

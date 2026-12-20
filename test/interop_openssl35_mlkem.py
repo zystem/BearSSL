@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """X25519MLKEM768 against OpenSSL 3.5 or later (s_client, s_server), both roles.
 
 The OpenSSL binary is OPENSSL35 (default /opt/openssl-3.5/bin/openssl, then

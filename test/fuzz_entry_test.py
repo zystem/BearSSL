@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Tests of tools/fuzz.py with fake fuzzers (no clang, no build): a pass, a
 crash, a run that ends too early, a saved crash that still fails, a saved
 crash that was fixed, and the JUnit file.

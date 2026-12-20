@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * Handshake speed: a client engine and a server engine in one process, a
  * full handshake and one record each way, many times; the CPU time of each

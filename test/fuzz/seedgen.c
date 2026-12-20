@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * Seed corpus for the fuzzing targets: runs a client engine and a server
  * engine against each other (normal build, real cryptography), decrypts the

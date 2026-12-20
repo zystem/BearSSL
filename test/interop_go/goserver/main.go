@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 // TLS 1.3 echo server for the interoperability checks of the BearSSL fork.
 package main
 

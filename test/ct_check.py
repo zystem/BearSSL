@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Constant-time check of the secret-dependent code of BearSSL under Valgrind
 (memcheck, the method of ctgrind, also called TIMECOP): test/ct_check.c marks
 the secret inputs (keys, seeds, plaintext) as undefined, and memcheck reports a
