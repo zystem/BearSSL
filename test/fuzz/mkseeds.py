@@ -6,7 +6,9 @@ generated, not stored in the repository. Needs a built tree (make).
 
     python3 -I test/fuzz/mkseeds.py [outdir]      (default: build/seeds)
 
-CC names the compiler (default cc). Exit 0 if the seeds were made.
+CC names the compiler (default cc); BUILD names the folder of the library
+libbearssl.a (default build; the generator is built there too). Exit 0 if the
+seeds were made.
 """
 
 import os
@@ -23,13 +25,14 @@ def main():
     out = os.path.abspath(sys.argv[1] if len(sys.argv) == 2
                           else os.path.join(ROOT, "build", "seeds"))
     cc = shlex.split(os.environ.get("CC") or "cc")
-    lib = os.path.join(ROOT, "build", "libbearssl.a")
+    bdir = os.path.abspath(os.environ.get("BUILD") or os.path.join(ROOT, "build"))
+    lib = os.path.join(bdir, "libbearssl.a")
     if not os.path.isfile(lib):
         print("FAIL  %s is missing (run make first)" % lib)
         return 2
     for t in ("client", "server"):
         os.makedirs(os.path.join(out, t), exist_ok=True)
-    exe = os.path.join(ROOT, "build", "seedgen")
+    exe = os.path.join(bdir, "seedgen")
     r = subprocess.run(
         cc + ["-O1", "-I" + os.path.join(ROOT, "inc"),
               "-I" + os.path.join(ROOT, "src"),

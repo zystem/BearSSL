@@ -18,11 +18,16 @@ fuzzes each for N/2 seconds, one after the other.
   --junit FILE   one test case for each target, with the properties
                  seconds_requested, seconds_measured, execs, corpus_files.
   --jobs J       parallel jobs for each target (default: the CPUs, at most 4).
+  --cache DIR    a folder that outlives the run but may be wiped at any time:
+                 the build of the targets (DIR/build-fuzz) and of the library
+                 for the seeds (DIR/lib) go there and nowhere else. Without it
+                 they go to build-fuzz and build in the repository (BUILD names
+                 another place for the targets). A wiped cache only makes the
+                 next run slower.
 
 Exit status 0 only when no target failed and each one measured at least 90 %
-of its seconds. The run uses no network and no secret; the build goes to
-build-fuzz (BUILD names another place) and the logs to a temporary folder
-that is removed. It stops when vm.mmap_rnd_bits is above 28: an
+of its seconds. The run uses no network and no secret; the logs go to a
+temporary folder that is removed. It stops when vm.mmap_rnd_bits is above 28: an
 AddressSanitizer binary of an old libasan then crashes at start now and then.
 """
 
@@ -58,6 +63,14 @@ def tail(path, n=15):
         return "(no log)"
 
 
+def locations(cache, build_env):
+    """Where the targets and the library for the seeds are built."""
+    if cache:
+        return os.path.join(cache, "build-fuzz"), os.path.join(cache, "lib")
+    return (os.path.abspath(build_env or os.path.join(ROOT, "build-fuzz")),
+            os.path.join(ROOT, "build"))
+
+
 def listing(d):
     return sorted(os.path.join(d, n) for n in os.listdir(d))
 
@@ -86,7 +99,8 @@ def run_target(t, a, build, work, env):
     if not os.listdir(corpus):
         seeds = os.path.join(work, "seeds")
         r = subprocess.run([sys.executable, "-I",
-                            os.path.join(ROOT, "test", "fuzz", "mkseeds.py"), seeds])
+                            os.path.join(ROOT, "test", "fuzz", "mkseeds.py"), seeds],
+                           env=dict(env, BUILD=a.libdir))
         if r.returncode or not os.path.isdir(os.path.join(seeds, t)) \
                 or not os.listdir(os.path.join(seeds, t)):
             problems.append("no seeds could be made")
@@ -168,11 +182,14 @@ def main():
     ap.add_argument("--crashes", required=True)
     ap.add_argument("--junit", required=True)
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
+    ap.add_argument("--cache")
     a = ap.parse_args()
     if a.seconds < len(TARGETS) or a.jobs < 1:
         sys.exit("--seconds must be at least %d and --jobs at least 1" % len(TARGETS))
     for n in ("corpus", "crashes"):
         setattr(a, n, os.path.abspath(getattr(a, n)))
+    if a.cache:
+        a.cache = os.path.abspath(a.cache)
     bits = mmap_rnd_bits()
     if bits is not None and bits > 28:
         sys.exit("vm.mmap_rnd_bits is %d (above 28): AddressSanitizer binaries of an old "
@@ -180,14 +197,15 @@ def main():
     if bits is None:
         print("note: vm.mmap_rnd_bits could not be read, not checked")
 
-    build = os.path.abspath(os.environ.get("BUILD") or os.path.join(ROOT, "build-fuzz"))
+    build, a.libdir = locations(a.cache, os.environ.get("BUILD"))
     r = subprocess.run([sys.executable, "-I",
                         os.path.join(ROOT, "test", "fuzz", "build.py"), build])
     if r.returncode:
         print("FAIL  the targets were not built")
         return 2
-    if not os.path.isfile(os.path.join(ROOT, "build", "libbearssl.a")):
-        r = subprocess.run(["make", "-C", ROOT, "-j%d" % a.jobs, "build/libbearssl.a"])
+    if not os.path.isfile(os.path.join(a.libdir, "libbearssl.a")):
+        r = subprocess.run(["make", "-C", ROOT, "-j%d" % a.jobs, "BUILD=" + a.libdir,
+                            os.path.join(a.libdir, "libbearssl.a")])
         if r.returncode:
             print("FAIL  the library for the seeds was not built")
             return 2
