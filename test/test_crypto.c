@@ -14015,6 +14015,262 @@ ku_send(br_ssl_engine_context *from, br_ssl_engine_context *to,
 	return 0;
 }
 
+/*
+ * A session cache that hands back a changed copy of what it saved, to reach
+ * the refusals of the server (a session of another version, suite, policy or
+ * age is not resumed): `mode` says what is changed.
+ */
+typedef struct {
+	const br_ssl_session_cache_class *vtable;
+	br_ssl_session_cache_lru *lru;
+	int mode;
+	uint32_t snow;
+} mut_cache;
+
+static void
+mut_save(const br_ssl_session_cache_class **ctx,
+	br_ssl_server_context *sc, const br_ssl_session_parameters *params)
+{
+	mut_cache *mc = (mut_cache *)(void *)ctx;
+
+	mc->lru->vtable->save(&mc->lru->vtable, sc, params);
+}
+
+static int
+mut_load(const br_ssl_session_cache_class **ctx,
+	br_ssl_server_context *sc, br_ssl_session_parameters *params)
+{
+	mut_cache *mc = (mut_cache *)(void *)ctx;
+
+	if (!mc->lru->vtable->load(&mc->lru->vtable, sc, params)) {
+		return 0;
+	}
+	switch (mc->mode) {
+	case 1: params->version = BR_TLS12; break;
+	case 2: params->cipher_suite = 0x1300; break;
+	case 3: params->cipher_suite = 0x1304; break;
+	case 4: params->policy_id ^= 1; break;
+	case 5: params->issued_valid = 0; break;
+	case 6: params->ticket_issued = mc->snow - 604800; break;
+	default: break;
+	}
+	return 1;
+}
+
+static const br_ssl_session_cache_class mut_cache_class = {
+	sizeof(mut_cache), mut_save, mut_load
+};
+
+static void
+test_TLS13_SESSION_PARAMS(void)
+{
+	static unsigned char cachebuf[4096];
+	br_ssl_session_cache_lru lru;
+	br_ssl_session_parameters saved, first, bad;
+	sess_opts o;
+	sess_result r;
+	mut_cache mc;
+	int mode, u;
+	static const char *const mode_name[7] = {
+		"unchanged", "another version", "suite below 0x1301",
+		"suite above 0x1303", "another policy", "no issue time",
+		"older than 7 days"
+	};
+	char what[96];
+
+	printf("Test TLS 1.3 refusals of a saved session: ");
+	fflush(stdout);
+
+	br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
+	memset(&saved, 0, sizeof saved);
+	memset(&o, 0, sizeof o);
+	o.cclock = o.sclock = 1;
+	o.cnow = o.snow = 1000;
+	o.salt = 1;
+	sess_run(&o, &saved, &lru, &r);
+	H13_CHECK(r.err_c == 0 && r.err_s == 0 && saved.ticket_len == 32,
+		"session params: first connection");
+	first = saved;
+
+	/* The client does not offer a session that is not good: a full
+	   handshake, no error, on both sides. */
+	for (u = 0; u < 9; u ++) {
+		bad = first;
+		switch (u) {
+		case 0: bad.ticket_len = 0; break;
+		case 1: bad.ticket_len = BR_TLS13_MAX_TICKET + 1; break;
+		case 2: bad.cipher_suite = 0x1300; break;
+		case 3: bad.cipher_suite = 0x1304; break;
+		case 4: bad.version = BR_TLS12; break;
+		case 5: bad.issued_valid = 0; break;
+		case 6:
+			/* a lifetime longer than the 7 days that are allowed */
+			bad.ticket_lifetime = 0xFFFFFFFF;
+			break;
+		case 7: bad.ticket_lifetime = 0; break;
+		default: bad.ticket_issued = 1000 + 3600 + 100; break;
+		}
+		o.offer = 1;
+		o.cnow = o.snow = (u == 6) ? 1000 + 604801 : 1000 + 3600;
+		o.salt = (unsigned char)(30 + u);
+		saved = bad;
+		sess_run(&o, &saved, &lru, &r);
+		snprintf(what, sizeof what, "session params: client case %d is not offered", u);
+		H13_CHECK(r.err_c == 0 && r.err_s == 0 && !r.resumed_c
+			&& !r.resumed_s, what);
+	}
+
+	/* A client that has a TLS 1.2 limit offers no ticket. */
+	saved = first;
+	o.cnow = o.snow = 1000 + 3600;
+	o.cv[0] = BR_TLS12;
+	o.cv[1] = BR_TLS12;
+	o.salt = 45;
+	sess_run(&o, &saved, &lru, &r);
+	H13_CHECK(r.err_c == 0 && r.err_s == 0 && !r.resumed_c && !r.resumed_s,
+		"session params: a client limited to TLS 1.2 offers no ticket");
+	o.cv[0] = o.cv[1] = 0;
+
+	/* The server refuses what its cache hands back, when it is changed. */
+	for (mode = 1; mode <= 6; mode ++) {
+		br_ssl_engine_context *ce, *se;
+
+		saved = first;
+		mc.vtable = &mut_cache_class;
+		mc.lru = &lru;
+		mc.mode = mode;
+		mc.snow = o.snow = 1000 + 3600;
+		o.cnow = o.snow;
+		o.offer = 1;
+		o.salt = (unsigned char)(50 + mode);
+		sess_setup(&o, &saved, &lru, &ce, &se);
+		br_ssl_server_set_cache(&lsc, &mc.vtable);
+		loop_pump(ce, se);
+		snprintf(what, sizeof what, "session params: the server refuses a "
+			"cached session with %s", mode_name[mode]);
+		H13_CHECK(br_ssl_engine_last_error(ce) == 0
+			&& br_ssl_engine_last_error(se) == 0
+			&& ce->tls13_resumed != 2 && se->tls13_resumed != 2, what);
+	}
+	/* the same cache, not changed: the session is resumed (the control) */
+	saved = first;
+	mc.mode = 0;
+	o.salt = 60;
+	{
+		br_ssl_engine_context *ce, *se;
+
+		sess_setup(&o, &saved, &lru, &ce, &se);
+		br_ssl_server_set_cache(&lsc, &mc.vtable);
+		loop_pump(ce, se);
+		H13_CHECK(br_ssl_engine_last_error(ce) == 0
+			&& br_ssl_engine_last_error(se) == 0
+			&& ce->tls13_resumed == 2 && se->tls13_resumed == 2,
+			"session params: the unchanged cache resumes (control)");
+	}
+	printf(" done.\n");
+	fflush(stdout);
+}
+
+/*
+ * Arguments that are refused, and records that are authentic but not good:
+ * a record whose inner plaintext is all zero (no content type), the free area
+ * of a ChaCha20 record, the checked key-schedule function with bad arguments,
+ * and the work area of X25519MLKEM768.
+ */
+static void
+test_TLS13_ARGS(void)
+{
+	static const char *const key[2] = {
+		"808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+		"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+	};
+	static const char *const iv = "404142434445464748494a4b";
+	const br_sslrec13_out_class **oc;
+	unsigned char buf[5 + 64], out[64], secret[32], label[300];
+	static unsigned char work[BR_SSL_TLS13_MLKEM768_WORK_LEN];
+	static br_ssl_client_context cc;
+	static br_x509_minimal_context xc;
+	size_t len, rlen, start, end;
+	test13_ctx tc, rc;
+	int g, type;
+
+	printf("Test TLS 1.3 refused arguments and records: ");
+	fflush(stdout);
+
+	for (g = 0; g < 2; g ++) {
+		/* an authentic record whose inner plaintext is the byte 0 only */
+		test13_init(g, 0, key[g], iv, &tc);
+		len = 0;
+		memset(buf, 0, sizeof buf);
+		test13_encrypt(g, &tc, 0, buf + 5, &len);
+		test13_init(g, 1, key[g], iv, &rc);
+		rlen = len - 5;
+		type = 99;
+		H13_CHECK(test13_decrypt(g, &rc, buf + 5, &rlen, &type) == NULL
+			&& type == -1, "args: a record of zeros has no content type");
+	}
+	/* the free area of a ChaCha20 record, large and small */
+	test13_init(0, 0, key[0], iv, &tc);
+	oc = (const br_sslrec13_out_class **)&tc.cc.vtable.out;
+	start = 5;
+	end = 5 + 16384 + 17 + 100;
+	(*oc)->max_plaintext(oc, &start, &end);
+	H13_CHECK(start == 5 && end - start == 16384,
+		"args: ChaCha20 max_plaintext, large");
+	start = 5;
+	end = 5 + 40;
+	(*oc)->max_plaintext(oc, &start, &end);
+	H13_CHECK(start == 5 && end - start == 40 - 17,
+		"args: ChaCha20 max_plaintext, small");
+
+	/* HkdfLabel with arguments that are not good */
+	memset(secret, 7, sizeof secret);
+	memset(label, 'a', sizeof label);
+	label[299] = 0;
+	memset(buf, 0, sizeof buf);
+	H13_CHECK(br_tls13_expand_label_checked(&br_sha256_vtable, secret,
+		"key", NULL, 0, out, 16) == 1, "args: a good label");
+	H13_CHECK(!br_tls13_expand_label_checked(NULL, secret, "key", NULL, 0,
+		out, 16), "args: no hash");
+	H13_CHECK(!br_tls13_expand_label_checked(&br_sha256_vtable, NULL, "key",
+		NULL, 0, out, 16), "args: no secret");
+	H13_CHECK(!br_tls13_expand_label_checked(&br_sha256_vtable, secret, NULL,
+		NULL, 0, out, 16), "args: no label");
+	H13_CHECK(!br_tls13_expand_label_checked(&br_sha256_vtable, secret, "key",
+		NULL, 0, NULL, 16), "args: no output");
+	H13_CHECK(!br_tls13_expand_label_checked(&br_sha256_vtable, secret, "key",
+		NULL, 0, out, 0), "args: an empty output");
+	H13_CHECK(!br_tls13_expand_label_checked(&br_sha256_vtable, secret, "key",
+		NULL, 0, out, 33), "args: more than a hash");
+	H13_CHECK(!br_tls13_expand_label_checked(&br_sha256_vtable, secret, "key",
+		out, 256, out, 16), "args: a context of 256 bytes");
+	H13_CHECK(!br_tls13_expand_label_checked(&br_sha256_vtable, secret, "key",
+		NULL, 4, out, 16), "args: a context that is missing");
+	H13_CHECK(!br_tls13_expand_label_checked(&br_sha256_vtable, secret,
+		(const char *)label, NULL, 0, out, 16), "args: a label that is too long");
+	/* the unchecked form zeroes the output, and takes no output at all */
+	memset(out, 0xAA, sizeof out);
+	br_tls13_expand_label(&br_sha256_vtable, secret, "key", NULL, 0, out, 33);
+	H13_CHECK(out[0] == 0 && out[32] == 0 && out[33] == 0xAA,
+		"args: more than a hash, the output is zeroed and nothing past it");
+	memset(out, 0xAA, sizeof out);
+	br_tls13_expand_label(&br_sha256_vtable, NULL, "key", NULL, 0, out, 16);
+	H13_CHECK(out[0] == 0 && out[15] == 0 && out[16] == 0xAA,
+		"args: bad arguments, the output is zeroed");
+	br_tls13_expand_label(&br_sha256_vtable, secret, "key", NULL, 0, NULL, 16);
+
+	/* the work area of X25519MLKEM768 */
+	br_ssl_client_init_full(&cc, &xc, NULL, 0);
+	H13_CHECK(br_ssl_engine_set_tls13_mlkem768(&cc.eng, NULL, 0) == 0,
+		"args: no work area");
+	H13_CHECK(br_ssl_engine_set_tls13_mlkem768(&cc.eng, work, sizeof work - 1)
+		== 0, "args: a work area that is too short");
+	H13_CHECK(br_ssl_engine_set_tls13_mlkem768(&cc.eng, work, sizeof work)
+		!= 0, "args: a work area of the right size");
+	printf(" done.\n");
+	fflush(stdout);
+}
+
 static void
 test_TLS13_KEYUPDATE(void)
 {
@@ -15864,6 +16120,8 @@ static const struct {
 	STU(STRICT_INPUTS),
 	STU(TLS12_TAMPER),
 	STU(TLS13_SESSION),
+	STU(TLS13_SESSION_PARAMS),
+	STU(TLS13_ARGS),
 	STU(TLS13_HYBRID),
 	STU(TLS13_VERSIONS),
 	STU(TLS13_KEYUPDATE),
