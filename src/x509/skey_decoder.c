@@ -1,4 +1,8 @@
-/* Automatically generated code; do not modify directly. */
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ *
+ * Automatically generated code; do not modify directly. */
 
 #include <stddef.h>
 #include <stdint.h>

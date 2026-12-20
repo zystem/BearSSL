@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Interoperability check of the TLS 1.3 client (build/brssl) against
 "openssl s_server". Needs openssl (3.x) and a built tree.
 

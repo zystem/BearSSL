@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Build the fuzzing targets with clang and libFuzzer (AddressSanitizer and
 UndefinedBehaviorSanitizer with all its checks, alignment and function type
 included, which aborts on a finding). From the root of the repository:

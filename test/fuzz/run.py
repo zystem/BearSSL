@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Run both fuzzing targets in parallel for a given time and report.
 
     python3 -I test/fuzz/run.py [seconds] [workers-per-target] [workdir]

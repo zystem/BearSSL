@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * Constant-time check of the secret-dependent code of BearSSL under
  * Valgrind (the method of ctgrind, also called TIMECOP): the secret inputs

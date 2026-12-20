@@ -40,6 +40,8 @@ jobs:
         run: python3 -I test/fuzz_entry_test.py -o fuzz_entry_test.xml
       - name: Coding standard of the files this fork added
         run: python3 -I test/style_check.py -o style_check.xml
+      - name: Copyright and licence line in every source file (JUnit XML)
+        run: python3 -I test/license_check.py -o license_check.xml
       - name: The copy of mlkem-native, and no ML-KEM code without the call (JUnit XML)
         run: python3 -I test/pq_check.py -o pq_check.xml
 

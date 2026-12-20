@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Checks of the copy of mlkem-native and of the linking of ML-KEM.
 
 1. Each file of src/pq/mlkem-native has the SHA-256 of SHA256SUMS (the

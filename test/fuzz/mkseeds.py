@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Make the seed corpus of the fuzzing targets: a client engine and a server
 engine run against each other and the records they exchange are written to
 OUTDIR/client/seed-* and OUTDIR/server/seed-* (see seedgen.c). The seeds are

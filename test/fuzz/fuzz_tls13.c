@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * libFuzzer targets for the TLS 1.3 handshake code of the client and of the
  * server engine.

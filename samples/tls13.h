@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * Enable TLS 1.3 in a context made by one of the br_ssl_client_init_*() or
  * br_ssl_server_init_*() profiles. The profiles stop at TLS 1.2 (so that

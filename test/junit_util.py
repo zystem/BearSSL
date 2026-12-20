@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """A small writer of JUnit XML for the test scripts (import it after putting
 the folder of the script on sys.path: `python3 -I` does not do that)."""
 

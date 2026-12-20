@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """Constant-time check of ML-KEM-768 under Valgrind (memcheck, the method of
 ctgrind): test/mlkem_ct.c marks the secret inputs as undefined, and memcheck
 reports a branch or an address that depends on them. mlkem-native has the

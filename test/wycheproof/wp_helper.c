@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * Helper of test/wycheproof/run.py: reads one test per line from standard
  * input and prints, for each implementation of the algorithm that this build

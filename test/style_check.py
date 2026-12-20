@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 """The coding standard (CONTRIBUTING.md) for the C files this fork added: tabs
 for indentation (a space is allowed only before the "*" of a comment), no
 trailing white space, no line over 100 columns once a tab counts 8. The files

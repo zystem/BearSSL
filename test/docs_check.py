@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
 # Checks that the documents tell the truth where the program can be asked.
 #
 #  <!-- run -->       the next ```bash block is run from the repository
