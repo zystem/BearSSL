@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Changed (2026-12-21): `scorecard.yml` and `dco.yml` call the shared workflows of zystem/ci
+
+- `.github/workflows/scorecard.yml` and `dco.yml` keep their triggers, the minute of the schedule and the permissions, and call `zystem/ci/.github/workflows/scorecard.yml` and `dco.yml` at commit `cb5dca8982178801a4f1a679f706a5150badbf60` (v0.1.1); Dependabot (`github-actions`) updates the hash. The required check `dco` is now named `dco / Signed-off-by` (the job of the caller and the job of the called workflow): the ruleset of `master` has to name it.
+- **Not moved yet:** the short fuzz run on a pull request (`cflite_pr.yml`) and the release (`release.yml`). The shared fuzz workflow does not set `vm.mmap_rnd_bits` to 28 that `tools/fuzz.py` requires on a runner, and the shared release has no way to add the copied mlkem-native to the SBOM; both were told to the session of zystem/ci.
+- Run on 2026-12-21: `check_pins.py` of zystem/ci on the workflows (30 `uses:`, 0 not pinned). **Not run:** on GitHub.
+
 ### Tests (2026-12-21): refusals of a saved session and of bad arguments (branch coverage)
 
 - `test_TLS13_SESSION_PARAMS`: a client whose saved session is not good (no ticket, a ticket too long, a suite outside 0x1301 to 0x1303, another version, no issue time, a lifetime over 7 days or 0, an issue time in the future, a client limited to TLS 1.2) offers none, and the handshake is a full one with no error on both sides; a server whose cache hands back a changed copy (another version, a suite below or above the TLS 1.3 range, another policy, no issue time, older than 7 days) does not resume; an unchanged cache does (control). `test_TLS13_ARGS`: a record whose inner plaintext is all zero (AES-GCM and ChaCha20) is refused with no content type; the free area of a ChaCha20 record; ten bad arguments of `br_tls13_expand_label_checked` and the zeroed output of `br_tls13_expand_label`; `br_ssl_engine_set_tls13_mlkem768` with no area and a short one.
