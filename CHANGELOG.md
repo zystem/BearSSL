@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-20): one entry point for the long fuzz run
+
+- New `tools/fuzz.py`: `python3 -I tools/fuzz.py --seconds N --corpus DIR --crashes DIR --junit FILE [--jobs J]`. It builds the two targets (`test/fuzz/build.py`), fuzzes the client and the server engine for N/2 seconds each, keeps the corpus in `DIR/<target>/` (seeded when empty, merged with `-merge=1` at the end), writes each failing input to `DIR/<target>/` of `--crashes` and replays the saved ones first, and writes JUnit XML with one case for each target and the properties `seconds_requested`, `seconds_measured`, `execs` and `corpus_files`. Exit 0 only if no target failed and each one measured at least 90 % of its seconds. It stops when `vm.mmap_rnd_bits` is above 28. The weekly `fuzz.yml` and `test/fuzz/run.py` are not changed.
+- New `test/fuzz_entry_test.py` (JUnit XML, in the job `build`): six cases against fake fuzzers: a pass, a crash, a run that ends too early, a saved crash that still fails, one that was fixed, and the JUnit file. Seen to fail with each of two changes taken out (the check of the 90 %, and the line that tells a saved crash from a new one).
+- Run on 2026-12-20 (Linux x86-64, clang 18): four runs of 40 s with 2 jobs from an empty corpus or an existing one, exit 0, each target 21 s measured of 20 s, 22 000 to 51 000 executions, 174 to 273 files in the merged corpus. **One earlier run failed** (the client was ended by SIGTERM after 10 s, then its merge exited with 72) and was not seen again in five more runs; the cause is not known. **Not run:** a long run, a run on the Buildbot worker, and the CI job of this change.
+
 ### Tests (2026-12-19): constant time of the secret-dependent code under Valgrind
 
 - New `test/ct_check.c` and `test/ct_check.py` (JUnit XML) and a job `ct-check` of `ci.yml` that runs on every pull request: the secret inputs are marked undefined and memcheck reports a branch or an address that depends on them (the method of ctgrind). 50 modes: AES `ct` and `ct64`, 3DES `ct`, ChaCha20, Poly1305, GCM with the three GHASH, CCM, HMAC, the HMAC-DRBG, the RSA private operations (`i15`, `i31`, `i32`, `i62`) and PKCS#1 signing, `br_rsa_ssl_decrypt`, and the elliptic curves P-256, P-384, P-521 and Curve25519; four controls (a branch on a secret byte, the table-based AES and 3DES) that must be reported.
