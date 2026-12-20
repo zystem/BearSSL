@@ -17,7 +17,7 @@ fuzzes each for N/2 seconds, one after the other.
                  fuzzed.
   --junit FILE   one test case for each target, with the properties
                  seconds_requested, seconds_measured, execs, corpus_files.
-  --jobs J       parallel jobs for each target (default: the CPUs, at most 8).
+  --jobs J       parallel jobs for each target (default: the CPUs, at most 4).
 
 Exit status 0 only when no target failed and each one measured at least 90 %
 of its seconds. The run uses no network and no secret; the build goes to
@@ -167,7 +167,7 @@ def main():
     ap.add_argument("--corpus", required=True)
     ap.add_argument("--crashes", required=True)
     ap.add_argument("--junit", required=True)
-    ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
+    ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     a = ap.parse_args()
     if a.seconds < len(TARGETS) or a.jobs < 1:
         sys.exit("--seconds must be at least %d and --jobs at least 1" % len(TARGETS))
