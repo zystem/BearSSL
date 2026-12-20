@@ -4,6 +4,10 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Documents (2026-12-20): two maintainers in GOVERNANCE.md
+
+- `GOVERNANCE.md` says that Juliesergienko is a collaborator with write access (checked with `gh api repos/zystem/BearSSL/collaborators` on 2026-12-20; it still said the invitation was pending) and has the table "If one maintainer cannot go on" in the form of hsmgate: each task, what it needs, and who can do it. `SECURITY.md` and `docs/roadmap.md` say the same. Nothing about the code or the settings changed. **Not run:** the badge form (answers follow after this change is merged).
+
 ### Changed (2026-12-20): `tools/fuzz.py` runs at most 4 jobs for each target by default
 
 - The default of `--jobs` is the number of CPUs, at most 4 (it was 8): the Buildbot runner passes no `--jobs`, and up to two builds can run on one 8-CPU node. `--jobs` still sets any number. Run on 2026-12-20: `python3 -I test/fuzz_entry_test.py` (6 of 6 cases). **Not run:** a fuzz run with the new default.
