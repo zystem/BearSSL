@@ -149,7 +149,20 @@ def case_junit(m):
     return out
 
 
-CASES = [case_pass, case_crash, case_short, case_saved_still_fails, case_saved_fixed, case_junit]
+def case_locations(m):
+    out = []
+    build, lib = m.locations("/c", "/other")
+    check((build, lib) == ("/c/build-fuzz", "/c/lib"),
+          "with --cache everything goes under it (BUILD does not win): %r" % ((build, lib),), out)
+    build, lib = m.locations(None, None)
+    check(build == os.path.join(ROOT, "build-fuzz") and lib == os.path.join(ROOT, "build"),
+          "defaults without --cache: %r" % ((build, lib),), out)
+    build, lib = m.locations(None, "/other")
+    check(build == "/other", "BUILD without --cache: %r" % build, out)
+    return out
+
+
+CASES = [case_locations, case_pass, case_crash, case_short, case_saved_still_fails, case_saved_fixed, case_junit]
 
 
 def main():

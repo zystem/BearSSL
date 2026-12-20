@@ -4,6 +4,11 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Tests (2026-12-20): `--cache` for `tools/fuzz.py`
+
+- `tools/fuzz.py --cache DIR`: the build of the targets (`DIR/build-fuzz`) and of the library and the generator for the seeds (`DIR/lib`) go under `DIR`, a folder that may be wiped at any time, and nothing is built in the repository; `BUILD` does not move them then. Without `--cache` nothing changes. `test/fuzz/mkseeds.py` reads `BUILD` for the folder of `libbearssl.a` and `seedgen` (default `build`). New case `case_locations` in `test/fuzz_entry_test.py` (7 of 7).
+- Run on 2026-12-20 (Linux x86-64, clang 18): one run of 40 s with 2 jobs from an empty corpus and an empty cache, exit 0, 21 s measured for each target; the cache held `build-fuzz` and `lib`, and the repository had no new file (`git status` clean). Then a second run on the filled cache and a third on a wiped one (the cache removed before it): both exit 0. `test/docs_check.py` 277 of 277, `test/style_check.py` 16 of 16. **Not run:** the Buildbot worker.
+
 ### Changed (2026-12-20): `tools/fuzz.py` runs at most 4 jobs for each target by default
 
 - The default of `--jobs` is the number of CPUs, at most 4 (it was 8): the Buildbot runner passes no `--jobs`, and up to two builds can run on one 8-CPU node. `--jobs` still sets any number. Run on 2026-12-20: `python3 -I test/fuzz_entry_test.py` (6 of 6 cases). **Not run:** a fuzz run with the new default.
