@@ -9,8 +9,8 @@ included, which aborts on a finding). From the root of the repository:
 
 Produces outdir/fuzz_client and outdir/fuzz_server (default: build-fuzz).
 CC selects the compiler (default: clang, or clang-18 if that is all there is).
-FUZZ_SANITIZERS selects the sanitizers (default address,undefined; ClusterFuzzLite
-builds each of "address" and "undefined" alone: its build check refuses both).
+FUZZ_SANITIZERS selects the sanitizers (default address,undefined; "address" or
+"undefined" alone builds one kind of check).
 Objects that are up to date are not built again. Exit 0 if all was built.
 """
 

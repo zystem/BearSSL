@@ -32,6 +32,22 @@ gh attestation verify bearssl-tls13-X.Y.Z.tar.gz -R zystem/BearSSL
 
 If the identity is anything but the release workflow of this repository on a `v*` tag, the file was not made by this project.
 
+## Releases made by the shared workflow (after 2026-12-22)
+
+From the first release made after the move to `release-program.yml` of [zystem/ci](https://github.com/zystem/ci) (not run yet on a real tag), the assets are: `bearssl-tls13-X.Y.Z.tar.gz`, `bearssl-tls13.openvex.json`, an SPDX SBOM `BearSSL-vX.Y.Z-tls13.N.spdx.json`, an attestation bundle `<file>.intoto.jsonl` for the archive and the VEX document, one `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`. The signer is the shared workflow, not this repository's `release.yml`:
+
+```bash
+gh attestation verify bearssl-tls13-X.Y.Z.tar.gz --repo zystem/BearSSL \
+  --signer-workflow zystem/ci/.github/workflows/release-program.yml
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/zystem/ci/\.github/workflows/release-program\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository zystem/BearSSL SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+SLSA Build level 2 (the files are built by this repository's own job). The commands above are the ones of the zystem/ci README; their output for BearSSL is **not run** until a release exists. The releases before it keep the checks of the sections above.
+
 ## The tag
 
 The first release, `v0.6.1-tls13.0`, has an annotated tag that is **not signed**. From `v0.6.1-tls13.1` on the tag `vX.Y.Z-tls13.N` is an annotated tag signed with an SSH key by the maintainer who made the release ([releasing.md](releasing.md)); a maintainer adds their public key here when they first make a release. The key of `zystem` is:
