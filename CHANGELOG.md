@@ -4,10 +4,17 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Changed (2026-12-22): the short fuzz run and the release call the shared workflows of zystem/ci v0.1.2
+
+- `dco.yml` and `scorecard.yml` now pin zystem/ci v0.1.2 (`39804df978e2027b9e4b13363166f47f346b7f17`). The artifact of the scorecard run is `scorecard-results` (nothing here reads the old name).
+- New `.github/workflows/fuzz_pr.yml` (job `fuzz`; the check is `fuzz / tools/fuzz.py`) calls `fuzz-pr-libfuzzer.yml` with 300 seconds and `cache: false`: it runs `tools/fuzz.py`, as the long run on Buildbot does. Removed: `cflite_pr.yml`, `.clusterfuzzlite/`, `test/fuzz/cflite_build.py` (ClusterFuzzLite cannot call `tools/fuzz.py`). The old check was never in the required checks; the new one is not either (to be proposed once it has passed).
+- `release.yml`: the job `build` makes the archive and copies the VEX document to the artifact `dist`; the job `release` calls `release-program.yml` with `sbom-post: .github/sbom_vendored.py` (the copied mlkem-native stays in the SBOM) and `notes: generate`. New assets: `<file>.intoto.jsonl`, `SHA256SUMS`, `SHA256SUMS.sigstore.json`; the old `.sha256` and per-file `.sigstore.json` are gone. See `docs/verifying-releases.md`.
+- **Not run:** all three workflows on GitHub (the first run is this pull request for `fuzz_pr.yml`, and a real tag for `release.yml`); `actionlint`. Run: `check_pins.py` of zystem/ci on the workflows (28 `uses:`, 0 not pinned); `tools/fuzz.py --seconds 40 --cache` on x86-64 (two targets, 21 s each, 0 failures).
+
 ### Changed (2026-12-21): `scorecard.yml` and `dco.yml` call the shared workflows of zystem/ci
 
 - `.github/workflows/scorecard.yml` and `dco.yml` keep their triggers, the minute of the schedule and the permissions, and call `zystem/ci/.github/workflows/scorecard.yml` and `dco.yml` at commit `cb5dca8982178801a4f1a679f706a5150badbf60` (v0.1.1); Dependabot (`github-actions`) updates the hash. The required check `dco` is now named `dco / Signed-off-by` (the job of the caller and the job of the called workflow): the ruleset of `master` has to name it.
-- **Not moved yet:** the short fuzz run on a pull request (`cflite_pr.yml`) and the release (`release.yml`). The shared fuzz workflow does not set `vm.mmap_rnd_bits` to 28 that `tools/fuzz.py` requires on a runner, and the shared release has no way to add the copied mlkem-native to the SBOM; both were told to the session of zystem/ci.
+- The short fuzz run and the release were moved on 2026-12-22 (next entry), when v0.1.2 added `vm.mmap_rnd_bits` and `sbom-post`.
 - Run on 2026-12-21: `check_pins.py` of zystem/ci on the workflows (30 `uses:`, 0 not pinned). **Not run:** on GitHub.
 
 ### Tests (2026-12-21): refusals of a saved session and of bad arguments (branch coverage)
