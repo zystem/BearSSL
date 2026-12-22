@@ -164,7 +164,18 @@ def case_locations(m):
     return out
 
 
-CASES = [case_locations, case_pass, case_crash, case_short, case_saved_still_fails, case_saved_fixed, case_junit]
+def case_junit_folder(m):
+    """--junit in a folder that does not exist yet (the runner of GitHub gives only a path)."""
+    out = []
+    with tempfile.TemporaryDirectory(prefix="fuzz-test-") as d:
+        path = os.path.join(d, "no", "such", "junit", "fuzz.xml")
+        m.write_junit(path, [("client", {"execs": 1}, [])])
+        check(os.path.isfile(path), "the file was not written in a new folder", out)
+    return out
+
+
+CASES = [case_locations, case_pass, case_crash, case_short, case_saved_still_fails, case_saved_fixed, case_junit,
+         case_junit_folder]
 
 
 def main():
