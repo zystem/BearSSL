@@ -173,6 +173,8 @@ def write_junit(path, cases):
             ET.SubElement(tc, "failure", message="check failed").text = "\n".join(problems)
     suite.set("tests", str(len(cases)))
     suite.set("failures", str(failures))
+    # the folder of the file may not exist yet (a runner gives only a path)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
 
 
