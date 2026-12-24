@@ -3,12 +3,11 @@ name: fuzz-pr
 # the short fuzz run of a pull request: the shared workflow of zystem/ci calls
 # tools/fuzz.py (the same entry point as the long run on Buildbot), which builds
 # the two TLS 1.3 targets with clang, libFuzzer, AddressSanitizer and
-# UndefinedBehaviorSanitizer, replays the seeds and fuzzes; a crash fails the check
+# UndefinedBehaviorSanitizer, replays the seeds and fuzzes; a crash fails the check.
+# The check is required, so it runs on every pull request (no paths-ignore: a pull
+# request that touches only documents would wait for it for ever)
 on:
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
 
 permissions:
   contents: read
