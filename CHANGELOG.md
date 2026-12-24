@@ -4,6 +4,11 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Changed (2026-12-24): `fuzz / tools/fuzz.py` is a required check
+
+- Added to the required checks of the ruleset of `master` (now nine; the list is in the ruleset, not in this repository) after its first green run on GitHub (PR 79, which also had the fix of the `--junit` folder). `fuzz_pr.yml` lost its `paths-ignore` (`docs/**`, `*.md`): a required check that never starts blocks a pull request that touches only documents. Cost: a run of about 5 minutes on such a pull request.
+- **Not run:** a documents-only pull request with the new rule (the first one will show it).
+
 ### Changed (2026-12-22): the short fuzz run and the release call the shared workflows of zystem/ci v0.1.2
 
 - `dco.yml` and `scorecard.yml` now pin zystem/ci v0.1.2 (`39804df978e2027b9e4b13363166f47f346b7f17`). The artifact of the scorecard run is `scorecard-results` (nothing here reads the old name).
