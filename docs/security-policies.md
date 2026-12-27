@@ -32,7 +32,7 @@ Threshold: a finding of any severity is fixed before the change is merged, or di
 
 ## Dynamic analysis
 
-The unit tests run under AddressSanitizer and UndefinedBehaviorSanitizer in CI. The fuzz targets in `test/fuzz` run weekly for a short time in CI (`fuzz.yml`), and for 24 hours before a release when the code of the handshake changed since the last long run; a finding is a bug, fixed before the release, with a test or a seed that reproduces it.
+The unit tests run under AddressSanitizer and UndefinedBehaviorSanitizer in CI. The fuzz targets in `test/fuzz` run weekly for one hour on CiNim (`tools/fuzz.py`, a stored corpus; since 2026-12-27), for 5 minutes on every pull request (`fuzz_pr.yml`), and by hand (`fuzz.yml`), and for 24 hours before a release when the code of the handshake changed since the last long run; a finding is a bug, fixed before the release, with a test or a seed that reproduces it.
 
 ## Secrets and credentials
 

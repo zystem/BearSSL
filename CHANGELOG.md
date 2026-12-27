@@ -4,6 +4,11 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+### Changed (2026-12-27): the weekly fuzz run is on CiNim; zystem/ci v0.1.3
+
+- `fuzz.yml` lost its `schedule:` (`17 3 * * 0`); it runs by hand only (`workflow_dispatch`). The weekly run is the CiNim trigger `fuzz-bearssl-weekly` (3600 s, a stored corpus). Condition met first: its first weekly run passed (numbers in `docs/testing.md`, told by the CiNim session). The Buildbot shared project's weekly run for BearSSL was removed by the Buildbot session on 2026-12-24; the old project `bearssl` (8 hours) is not touched here.
+- The four callers of zystem/ci (`dco.yml`, `fuzz_pr.yml`, `release.yml`, `scorecard.yml`) pin v0.1.3 (`65abc5d0d9ff159c28c8cafa42d6d30c6a44d706`, the tag object of `v0.1.3` resolves to it). The new inputs are off by default; the new workflows (`nph`, `nim-analyzer`, `packages`) are not used. **Not run:** the four workflows with v0.1.3 on GitHub (the checks of this pull request are the first run); `release.yml` needs a real tag.
+
 ### Changed (2026-12-24): `fuzz / tools/fuzz.py` is a required check
 
 - Added to the required checks of the ruleset of `master` (now nine; the list is in the ruleset, not in this repository) after its first green run on GitHub (PR 79, which also had the fix of the `--junit` folder). `fuzz_pr.yml` lost its `paths-ignore` (`docs/**`, `*.md`): a required check that never starts blocks a pull request that touches only documents. Cost: a run of about 5 minutes on such a pull request.
