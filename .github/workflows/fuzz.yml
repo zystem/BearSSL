@@ -1,9 +1,9 @@
 name: Fuzz
 
-# the TLS 1.3 handshake parsers (client and server engine): a few minutes once a week, and when asked, for as long as asked; not on every push
+# the TLS 1.3 handshake parsers (client and server engine): only when asked, for as long as asked.
+# The weekly run (3600 s, a stored corpus) is on CiNim since 2026-12-27 (job fuzz-bearssl-weekly), not here;
+# the short run of a pull request is fuzz_pr.yml
 on:
-  schedule:
-    - cron: "17 3 * * 0"
   workflow_dispatch:
     inputs:
       seconds:
