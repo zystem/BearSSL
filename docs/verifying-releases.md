@@ -34,7 +34,7 @@ If the identity is anything but the release workflow of this repository on a `v*
 
 ## Releases made by the shared workflow (after 2026-12-22)
 
-From the first release made after the move to `release-program.yml` of [zystem/ci](https://github.com/zystem/ci) (not run yet on a real tag), the assets are: `bearssl-tls13-X.Y.Z.tar.gz`, `bearssl-tls13.openvex.json`, an SPDX SBOM `BearSSL-vX.Y.Z.spdx.json`, an attestation bundle `<file>.intoto.jsonl` for the archive and the VEX document, one `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`. The signer is the shared workflow, not this repository's `release.yml`:
+From the first release made after the move to `release-program.yml` of [zystem/ci](https://github.com/zystem/ci) (first run on a real tag: `v0.7.0`, 2026-12-28), the assets are: `bearssl-tls13-X.Y.Z.tar.gz`, `bearssl-tls13.openvex.json`, an SPDX SBOM `BearSSL-vX.Y.Z.spdx.json`, an attestation bundle `<file>.intoto.jsonl` for the archive and the VEX document, one `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`. The signer is the shared workflow, not this repository's `release.yml`:
 
 ```bash
 gh attestation verify bearssl-tls13-X.Y.Z.tar.gz --repo zystem/BearSSL \
@@ -46,7 +46,7 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
 sha256sum -c SHA256SUMS
 ```
 
-SLSA Build level 2 (the files are built by this repository's own job). The commands above are the ones of the zystem/ci README; their output for BearSSL is **not run** until a release exists. The releases before it keep the checks of the sections above.
+SLSA Build level 2 (the files are built by this repository's own job). The commands above are the ones of the zystem/ci README. Run on 2026-12-28 on `v0.7.0` (tag on `073c7fb`; the release workflow run 52346145738 passed, including its step "Verify every file"), with the files downloaded with `gh release download` on the maintainer's machine (cosign 3.0.2): `gh attestation verify` with `--signer-workflow zystem/ci/.github/workflows/release-program.yml` returned exit code 0 for the archive and for the VEX document; `cosign verify-blob` of `SHA256SUMS` printed `Verified OK`; the three SHA-256 of `SHA256SUMS` were recomputed in Python and match (archive `ea2dd72d21dc2459cac4b5403c9f0a94a4a2185557e565c35207dd63748e9af6`); the 613 files of the archive have the same names and bytes as `git archive` of the tag; the SBOM is SPDX 2.3 with 21 packages; `git tag -v` printed a good signature of the key below. The VEX document is the one of the repository (no statements). **Not run:** the SPDX validator on this SBOM (`test/spdx_check.py`), `gh attestation verify` of the SBOM attestation, the check by anyone else and on another machine. The releases before it keep the checks of the sections above.
 
 ## The tag
 
