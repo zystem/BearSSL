@@ -42,6 +42,14 @@ br_ecdsa_i31_bits2int(uint32_t *x,
 	}
 	br_i31_zero(x, ebitlen);
 	br_i31_decode(x, src, len);
+	/*
+	 * br_i31_decode() sets x[0] to the length of the value, which is
+	 * secret when the value is the nonce of a signature, and
+	 * br_i31_rshift() takes its loop count from x[0]. Use the length
+	 * that len bytes can hold, which is public.
+	 */
+	hbitlen = (uint32_t)len << 3;
+	x[0] = ((hbitlen / 31) << 5) + (hbitlen % 31);
 	br_i31_rshift(x, sc);
 	x[0] = ebitlen;
 }

@@ -779,6 +779,29 @@ br_multihash_copyimpl(br_multihash_context *dst,
  */
 
 /*
+ * Value barrier: returns x, but the compiler cannot see through it. The
+ * comparison functions below return their 0/1 result through it, so that
+ * an optimiser does not learn that a mask is the result of a comparison
+ * and does not turn "mask & value" into a branch or a conditional load
+ * on the secret operand (clang does this at -O1 and above).
+ *
+ * BR_NO_CTBARRIER leaves the barrier out. It is for test/ct_bits2int_check.py
+ * only: MemorySanitizer reports an uninitialized (secret) input of an asm
+ * statement as a use, so the check that looks for branches on a secret
+ * needs the plain code.
+ */
+#if (defined __GNUC__ || defined __clang__) && !defined BR_NO_CTBARRIER
+static inline uint32_t
+CTBARRIER(uint32_t x)
+{
+	__asm__ ("" : "+r" (x));
+	return x;
+}
+#else
+#define CTBARRIER(x)   (x)
+#endif
+
+/*
  * Negate a boolean.
  */
 static inline uint32_t
@@ -793,7 +816,7 @@ NOT(uint32_t ctl)
 static inline uint32_t
 MUX(uint32_t ctl, uint32_t x, uint32_t y)
 {
-	return y ^ (-ctl & (x ^ y));
+	return y ^ (CTBARRIER(-ctl) & (x ^ y));
 }
 
 /*
@@ -805,7 +828,7 @@ EQ(uint32_t x, uint32_t y)
 	uint32_t q;
 
 	q = x ^ y;
-	return NOT((q | -q) >> 31);
+	return NOT(CTBARRIER((q | -q) >> 31));
 }
 
 /*
@@ -817,7 +840,7 @@ NEQ(uint32_t x, uint32_t y)
 	uint32_t q;
 
 	q = x ^ y;
-	return (q | -q) >> 31;
+	return CTBARRIER((q | -q) >> 31);
 }
 
 /*
@@ -841,7 +864,7 @@ GT(uint32_t x, uint32_t y)
 	uint32_t z;
 
 	z = y - x;
-	return (z ^ ((x ^ y) & (x ^ z))) >> 31;
+	return CTBARRIER((z ^ ((x ^ y) & (x ^ z))) >> 31);
 }
 
 /*
@@ -870,7 +893,7 @@ EQ0(int32_t x)
 	uint32_t q;
 
 	q = (uint32_t)x;
-	return ~(q | -q) >> 31;
+	return CTBARRIER(~(q | -q) >> 31);
 }
 
 /*
@@ -885,7 +908,7 @@ GT0(int32_t x)
 	uint32_t q;
 
 	q = (uint32_t)x;
-	return (~q & -q) >> 31;
+	return CTBARRIER((~q & -q) >> 31);
 }
 
 /*
@@ -894,7 +917,7 @@ GT0(int32_t x)
 static inline uint32_t
 GE0(int32_t x)
 {
-	return ~(uint32_t)x >> 31;
+	return CTBARRIER(~(uint32_t)x >> 31);
 }
 
 /*
@@ -903,7 +926,7 @@ GE0(int32_t x)
 static inline uint32_t
 LT0(int32_t x)
 {
-	return (uint32_t)x >> 31;
+	return CTBARRIER((uint32_t)x >> 31);
 }
 
 /*
@@ -920,7 +943,7 @@ LE0(int32_t x)
 	 * do an OR with x itself to account for x = -2^31.
 	 */
 	q = (uint32_t)x;
-	return (q | ~-q) >> 31;
+	return CTBARRIER((q | ~-q) >> 31);
 }
 
 /*

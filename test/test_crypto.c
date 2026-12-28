@@ -15919,6 +15919,83 @@ test_alerts_extensions(void)
 #undef NEW_PAIR
 }
 
+/*
+ * TLS 1.2, a resumed session, and a client whose list of protocols (ALPN)
+ * has no name of the server's list. The session is resumed or refused
+ * with the alert 120 (if the flag is set), as in a full handshake; the
+ * server never goes on with a protocol that is not in its list.
+ */
+static void
+test_ALPN_RESUME(void)
+{
+	static unsigned char cachebuf[4096];
+	static const char *h2[] = { "h2" };
+	static const char *http11[] = { "http/1.1" };
+	br_ssl_session_cache_lru lru;
+	br_ssl_session_parameters saved;
+	br_ssl_engine_context *ce, *se;
+	sess_opts o;
+	int u;
+
+	printf("ALPN with a resumed TLS 1.2 session: ");
+	fflush(stdout);
+	/* 0: no flag, 1: the flag that fails on a mismatch */
+	for (u = 0; u < 2; u ++) {
+		const char *sel;
+
+		br_ssl_session_cache_lru_init(&lru, cachebuf, sizeof cachebuf);
+		memset(&saved, 0, sizeof saved);
+		memset(&o, 0, sizeof o);
+		o.cv[0] = o.cv[1] = o.sv[0] = o.sv[1] = BR_TLS12;
+		o.salt = (unsigned char)(210 + u);
+
+		/* a full handshake, "h2" on both sides */
+		sess_setup(&o, &saved, &lru, &ce, &se);
+		br_ssl_engine_set_protocol_names(ce, h2, 1);
+		br_ssl_engine_set_protocol_names(se, h2, 1);
+		/* the names are read when the handshake starts: start again */
+		br_ssl_client_reset(&lcc, "localhost", 0);
+		br_ssl_server_reset(&lsc);
+		loop_pump(ce, se);
+		sel = br_ssl_engine_get_selected_protocol(ce);
+		H13_CHECK(br_ssl_engine_last_error(ce) == 0
+			&& br_ssl_engine_last_error(se) == 0
+			&& sel != NULL && strcmp(sel, "h2") == 0
+			&& ce->version_out == BR_TLS12,
+			"alpn resume: the first handshake");
+		br_ssl_engine_get_session_parameters(ce, &saved);
+
+		/* the same session, but the client asks for "http/1.1" */
+		o.offer = 1;
+		o.salt ++;
+		sess_setup(&o, &saved, &lru, &ce, &se);
+		br_ssl_engine_set_protocol_names(ce, http11, 1);
+		br_ssl_engine_set_protocol_names(se, h2, 1);
+		if (u == 1) {
+			br_ssl_engine_add_flags(se, BR_OPT_FAIL_ON_ALPN_MISMATCH);
+		}
+		br_ssl_client_reset(&lcc, "localhost", 1);
+		br_ssl_server_reset(&lsc);
+		loop_pump(ce, se);
+		sel = br_ssl_engine_get_selected_protocol(ce);
+		if (u == 0) {
+			H13_CHECK(br_ssl_engine_last_error(ce) == 0
+				&& br_ssl_engine_last_error(se) == 0
+				&& sel == NULL
+				&& br_ssl_engine_get_selected_protocol(se)
+					== NULL,
+				"alpn resume: no protocol, the session goes on");
+		} else {
+			H13_CHECK(br_ssl_engine_last_error(se) != 0
+				&& br_ssl_engine_last_error(ce)
+					== BR_ERR_RECV_FATAL_ALERT + 120,
+				"alpn resume: the alert 120");
+		}
+	}
+	printf("done.\n");
+	fflush(stdout);
+}
+
 static void
 test_TLS13_ALERTS(void)
 {
@@ -16130,6 +16207,7 @@ static const struct {
 	STU(TLS13_TAMPER),
 	STU(TLS13_CACHE),
 	STU(TLS13_ALERTS),
+	STU(ALPN_RESUME),
 	STU(SHAKE),
 	STU(HMAC_DRBG),
 	STU(AESCTR_DRBG),

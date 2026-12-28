@@ -603,6 +603,16 @@ cc: set-max-frag-len ( len -- ) {
 	\ the caller knows that we tried to match, and failed.
 	found 1+ addr-selected_protocol set16 ;
 
+\ Check the result of the ALPN extension: no common name is an error
+\ (alert 120) if the flag says so, and no protocol otherwise. It is done
+\ for a full handshake and for a resumed session alike: 0xFFFF must never
+\ be taken as the index of a name.
+: check-ALPN ( -- )
+	addr-selected_protocol get16 0xFFFF = if
+		3 flag? if 120 fail-alert then
+		0 addr-selected_protocol set16
+	then ;
+
 \ Call policy handler to get cipher suite, hash function identifier and
 \ certificate chain. Returned value is 0 (false) on failure.
 cc: call-policy-handler ( -- bool ) {
@@ -1250,7 +1260,7 @@ cc: tls13-srv-make-ticket ( -- len ) {
 
 	\ If resuming a session, then the next steps are not necessary;
 	\ we won't invoke the policy handler.
-	resume if -1 ret then
+	resume if check-ALPN -1 ret then
 
 	\ We are not resuming, so a new session ID should be generated.
 	\ We don't check that the new ID is distinct from the one sent
@@ -1303,10 +1313,7 @@ cc: tls13-srv-make-ticket ( -- len ) {
 	addr-client_suites_num set8
 
 	\ Check ALPN.
-	addr-selected_protocol get16 0xFFFF = if
-		3 flag? if 120 fail-alert then
-		0 addr-selected_protocol set16
-	then
+	check-ALPN
 
 	\ Call policy handler to obtain the cipher suite and other
 	\ parameters.
