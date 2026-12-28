@@ -784,8 +784,13 @@ br_multihash_copyimpl(br_multihash_context *dst,
  * an optimiser does not learn that a mask is the result of a comparison
  * and does not turn "mask & value" into a branch or a conditional load
  * on the secret operand (clang does this at -O1 and above).
+ *
+ * BR_NO_CTBARRIER leaves the barrier out. It is for test/ct_bits2int_check.py
+ * only: MemorySanitizer reports an uninitialized (secret) input of an asm
+ * statement as a use, so the check that looks for branches on a secret
+ * needs the plain code.
  */
-#if defined __GNUC__ || defined __clang__
+#if (defined __GNUC__ || defined __clang__) && !defined BR_NO_CTBARRIER
 static inline uint32_t
 CTBARRIER(uint32_t x)
 {

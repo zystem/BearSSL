@@ -26,7 +26,7 @@ The code that parses bytes from the network, in order of exposure:
 2. **ClientHello / ServerHello and extensions** (`ssl_hs_server.t0`, `ssl_hs_client.t0`): `supported_versions`, `key_share`, `supported_groups`, `signature_algorithms`, `psk_key_exchange_modes`, `pre_shared_key`, cookie, ALPN, SNI, `record_size_limit`. Each is read with a length limit; unknown extensions are skipped.
 3. **HelloRetryRequest and the transcript restart**: a fixed copy buffer (400 bytes); a larger message is refused.
 4. **Certificate messages and X.509 parsing** (`src/x509`): chains are validated while they stream in, with a fixed state.
-5. **Signatures**: ECDSA and RSA-PSS verification, constant-time big-integer code (upstream).
+5. **Signatures**: ECDSA and RSA-PSS verification, constant-time big-integer code (upstream). One exception was found and fixed on 2026-11-28: the nonce of an ECDSA signature set the length of a loop ([../CHANGELOG.md](../CHANGELOG.md)). The upstream claim is therefore not taken as checked: only that one function has a test (`test/ct_bits2int_check.py`).
 6. **Tickets and PSK**: the server looks a 32-byte identifier up in its cache; the binder is checked in constant time; a wrong PSK ends the connection with `decrypt_error`.
 7. **Post-handshake messages**: KeyUpdate and NewSessionTicket.
 8. **Configuration by the application**: wrong use (a policy handler without `choose13`, no seeded PRNG) is the application's responsibility; the documents say what is needed ([reference-api.md](reference-api.md)).
