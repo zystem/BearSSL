@@ -34,7 +34,7 @@ If the identity is anything but the release workflow of this repository on a `v*
 
 ## Releases made by the shared workflow (after 2026-12-22)
 
-From the first release made after the move to `release-program.yml` of [zystem/ci](https://github.com/zystem/ci) (not run yet on a real tag), the assets are: `bearssl-tls13-X.Y.Z.tar.gz`, `bearssl-tls13.openvex.json`, an SPDX SBOM `BearSSL-vX.Y.Z-tls13.N.spdx.json`, an attestation bundle `<file>.intoto.jsonl` for the archive and the VEX document, one `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`. The signer is the shared workflow, not this repository's `release.yml`:
+From the first release made after the move to `release-program.yml` of [zystem/ci](https://github.com/zystem/ci) (not run yet on a real tag), the assets are: `bearssl-tls13-X.Y.Z.tar.gz`, `bearssl-tls13.openvex.json`, an SPDX SBOM `BearSSL-vX.Y.Z.spdx.json`, an attestation bundle `<file>.intoto.jsonl` for the archive and the VEX document, one `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`. The signer is the shared workflow, not this repository's `release.yml`:
 
 ```bash
 gh attestation verify bearssl-tls13-X.Y.Z.tar.gz --repo zystem/BearSSL \
@@ -50,7 +50,7 @@ SLSA Build level 2 (the files are built by this repository's own job). The comma
 
 ## The tag
 
-The first release, `v0.6.1-tls13.0`, has an annotated tag that is **not signed**. From `v0.6.1-tls13.1` on the tag `vX.Y.Z-tls13.N` is an annotated tag signed with an SSH key by the maintainer who made the release ([releasing.md](releasing.md)); a maintainer adds their public key here when they first make a release. The key of `zystem` is:
+The first release, `v0.6.1-tls13.0`, has an annotated tag that is **not signed**. From `v0.6.1-tls13.1` on the tag `vX.Y.Z` (before `v0.7.0`: `vX.Y.Z-tls13.N`) is an annotated tag signed with an SSH key by the maintainer who made the release ([releasing.md](releasing.md)); a maintainer adds their public key here when they first make a release. The key of `zystem` is:
 
 ```
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHPp5WWSw0xFjlzPEtln90NY8dc7MUvkun/14yTINPM/
@@ -60,7 +60,7 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHPp5WWSw0xFjlzPEtln90NY8dc7MUvkun/14yTINPM/
 
 ```bash
 echo "10708003+zystem@users.noreply.github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHPp5WWSw0xFjlzPEtln90NY8dc7MUvkun/14yTINPM/" > allowed_signers
-git -c gpg.ssh.allowedSignersFile=allowed_signers tag -v vX.Y.Z-tls13.N
+git -c gpg.ssh.allowedSignersFile=allowed_signers tag -v vX.Y.Z
 ```
 
 That prints `Good "git" signature for 10708003+zystem@users.noreply.github.com with ED25519 key SHA256:lW4a...`. Signing and checking were run on a throw-away tag on 2026-11-20 and on the tag `v0.6.1-tls13.1` on 2026-11-22 (good signature both times); `v0.6.1-tls13.0` is the only release tag that is not signed. The signatures of the release files do not depend on the tag. The source in the archive is the tree at the tag: compare it with `git archive vX.Y.Z-tls13.N` of a clone.
