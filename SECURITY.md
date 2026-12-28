@@ -16,6 +16,16 @@ This library protects network connections, so a report of a weakness is welcome 
 - **Disclosure**: after the fix is released, or after 90 days from the report if no fix is possible, whichever is first (earlier by agreement). The problem is then described in [CHANGELOG.md](CHANGELOG.md) and in a GitHub security advisory, with the people who reported it named if they wish. The data about found vulnerabilities is public there.
 - **Contact**: the private vulnerability reporting of this repository is the security contact. The private reports reach the owner only, the second maintainer has no access to them ([GOVERNANCE.md](GOVERNANCE.md)); if a report is not acknowledged within 7 days, open a **public issue that holds no details** ("security contact request") and it will be answered with a private way to send the report.
 
+## Published advisories
+
+| Advisory | Problem | CWE | Severity (estimate, no CVSS vector) | Fixed in |
+|---|---|---|---|---|
+| [GHSA-r4r2-qhvq-86jv](https://github.com/zystem/BearSSL/security/advisories/GHSA-r4r2-qhvq-86jv) | ECDSA signing takes a time that depends on the length of the secret nonce | CWE-208 | Low | v0.7.0 |
+| [GHSA-2m8f-rhfq-4wqj](https://github.com/zystem/BearSSL/security/advisories/GHSA-2m8f-rhfq-4wqj) | a TLS 1.2 server takes "no common ALPN name" as an index when it resumes a session | CWE-129 | Moderate | v0.7.0 |
+| [GHSA-qqgm-pwjm-9g82](https://github.com/zystem/BearSSL/security/advisories/GHSA-qqgm-pwjm-9g82) | clang at -O1 and above compiles constant-time masks into branches and loads that depend on secrets | CWE-208 | Low | v0.7.0 |
+
+All three are in code that comes from upstream BearSSL (up to `7bea48e`); the details, what was run and what was not are in [CHANGELOG.md](CHANGELOG.md), section 0.7.0. A CVE was requested through GitHub for each on 2026-12-28; none was assigned yet when this was written (the identifiers are added here when they are).
+
 ## What is supported
 
 - **Scope**: the latest release (all fixes of security problems are made there) and the head of `master`. An earlier release does not get a fix: update to the latest.
