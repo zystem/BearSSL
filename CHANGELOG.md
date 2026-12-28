@@ -4,6 +4,10 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z` fro
 
 ## Unreleased
 
+### Changed (2026-12-28): the VEX document of a release has the version in its name
+
+- `release.yml` publishes `bearssl-tls13-X.Y.Z.openvex.json` (it was `bearssl-tls13.openvex.json`), so that every asset that this repository names carries the release (OpenSSF baseline `OSPS-BR-02.02`). `SHA256SUMS` and `SHA256SUMS.sigstore.json` are named by the shared workflow of zystem/ci; a request to name them with the version was sent to its session. **Not run:** `release.yml` with the new name (the next tag is its first run; `v0.7.0` keeps the old names and is not changed); `actionlint`.
+
 ## 0.7.0 — 2026-12-28
 
 **Versions are no longer tied to upstream.** Upstream BearSSL has no release after 0.6 (its last commit this fork has is `7bea48e` of 2026-04-06), and its maintainer did not answer the report of the ECDSA timing fault below: it was emailed to the address on bearssl.org on 2026-11-28 and again on 2026-12-03, with the date of publication, and there was no reply by 2026-12-28 (a message through another channel was prepared; it is not known here whether it was sent). The fork's maintainer therefore judges upstream no longer able to take fixes, and this fork has its own numbers: plain `X.Y.Z`, the next one is `0.7.0`. The code is still upstream commit `7bea48e` plus this fork's changes, and upstream fixes are still merged by hand if any come. `0.6.1-tls13.5` was the name of this release while it was prepared; it was never tagged, and no tag or file has that name. The tags `v0.6.1-tls13.0` to `v0.6.1-tls13.4` stay as they are.

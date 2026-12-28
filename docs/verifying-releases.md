@@ -4,7 +4,7 @@
 
 Every release (a tag `v*`) is built by [`.github/workflows/release.yml`](../.github/workflows/release.yml) on a GitHub-hosted runner, never by hand. The files, the SBOM, the VEX document and their signatures are produced in that one run. Verify before you use: a release that fails any of these checks must not be used; report it as in [SECURITY.md](../SECURITY.md).
 
-The assets of release `vX.Y.Z` (https://github.com/zystem/BearSSL/releases): `bearssl-tls13-X.Y.Z.tar.gz` (the source tree at the tag, made by `git archive`), `bearssl-tls13-X.Y.Z.tar.gz.sha256`, `bearssl-tls13.spdx.json` (the software bill of materials, SPDX), `bearssl-tls13.openvex.json` (the VEX document, [security-policies.md](security-policies.md)), and a `.sigstore.json` bundle for each of the four files. There are no compiled assets: the library is built from source ([building.md](building.md)).
+The assets of release `vX.Y.Z` (https://github.com/zystem/BearSSL/releases): `bearssl-tls13-X.Y.Z.tar.gz` (the source tree at the tag, made by `git archive`), `bearssl-tls13-X.Y.Z.tar.gz.sha256`, `bearssl-tls13.spdx.json` (the software bill of materials, SPDX), `bearssl-tls13-X.Y.Z.openvex.json` (from the release after `v0.7.0`; before: `bearssl-tls13.openvex.json`; the VEX document, [security-policies.md](security-policies.md)), and a `.sigstore.json` bundle for each of the four files. There are no compiled assets: the library is built from source ([building.md](building.md)).
 
 ## Integrity (the content is what was built)
 
@@ -34,7 +34,7 @@ If the identity is anything but the release workflow of this repository on a `v*
 
 ## Releases made by the shared workflow (after 2026-12-22)
 
-From the first release made after the move to `release-program.yml` of [zystem/ci](https://github.com/zystem/ci) (first run on a real tag: `v0.7.0`, 2026-12-28), the assets are: `bearssl-tls13-X.Y.Z.tar.gz`, `bearssl-tls13.openvex.json`, an SPDX SBOM `BearSSL-vX.Y.Z.spdx.json`, an attestation bundle `<file>.intoto.jsonl` for the archive and the VEX document, one `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`. The signer is the shared workflow, not this repository's `release.yml`:
+From the first release made after the move to `release-program.yml` of [zystem/ci](https://github.com/zystem/ci) (first run on a real tag: `v0.7.0`, 2026-12-28), the assets are: `bearssl-tls13-X.Y.Z.tar.gz`, `bearssl-tls13-X.Y.Z.openvex.json` (`bearssl-tls13.openvex.json` in `v0.7.0` and before), an SPDX SBOM `BearSSL-vX.Y.Z.spdx.json`, an attestation bundle `<file>.intoto.jsonl` for the archive and the VEX document, one `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`. The signer is the shared workflow, not this repository's `release.yml`:
 
 ```bash
 gh attestation verify bearssl-tls13-X.Y.Z.tar.gz --repo zystem/BearSSL \
