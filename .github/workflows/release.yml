@@ -29,7 +29,7 @@ jobs:
           mkdir -p dist
           ver="${TAG#v}"
           git archive --format=tar.gz --prefix="bearssl-tls13-$ver/" -o "dist/bearssl-tls13-$ver.tar.gz" "$TAG"
-          cp vex/bearssl-tls13.openvex.json dist/bearssl-tls13.openvex.json
+          cp vex/bearssl-tls13.openvex.json "dist/bearssl-tls13-$ver.openvex.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -48,7 +48,7 @@ jobs:
       artifact: dist
       files: |
         bearssl-tls13-*.tar.gz
-        bearssl-tls13.openvex.json
+        bearssl-tls13-*.openvex.json
       notes: generate
       # syft finds packages by their manifests: the copy of mlkem-native has none
       sbom-post: .github/sbom_vendored.py
