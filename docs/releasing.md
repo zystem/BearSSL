@@ -4,7 +4,7 @@
 
 ## Version numbers
 
-Upstream BearSSL's tags `v0.4` to `v0.6` are upstream's. This fork's versions are `vX.Y.Z-tls13.N`: `X.Y.Z` is the upstream release it is based on, `N` counts the fork's releases on it (the first is `v0.6.1-tls13.0`, since the fork is based on upstream after `v0.6`). A version is never reused and a tag is never moved ([verifying-releases.md](verifying-releases.md)).
+Upstream BearSSL's tags `v0.4` to `v0.6` are upstream's. This fork's versions are `vX.Y.Z` from `v0.7.0` (2026-12-28) on, with its own numbers: upstream has no release after `v0.6` and did not answer the security report of 2026-11-28 (emailed again on 2026-12-03; see the changelog of 0.7.0), so the fork no longer follows it. Before, they were `vX.Y.Z-tls13.N` (`v0.6.1-tls13.0` to `v0.6.1-tls13.4`: `X.Y.Z` the upstream release, `N` the fork's count on it); those tags stay. Breaking changes of the API or of the behaviour raise the middle number while it is below 1.0, other releases raise the last one. A version is never reused and a tag is never moved ([verifying-releases.md](verifying-releases.md)).
 
 ## Before
 
@@ -13,13 +13,13 @@ Upstream BearSSL's tags `v0.4` to `v0.6` are upstream's. This fork's versions ar
 
 ## The release pull request
 
-3. A branch `release-X.Y.Z-tls13.N`. In `CHANGELOG.md` the heading `## Unreleased` becomes `## X.Y.Z-tls13.N — DATE`, with the user-visible changes and the security fixes (with their identifiers) added. If a scanner has reported a finding in something a release contains since the last release, account for it in `vex/bearssl-tls13.openvex.json` (raise `version`, set `timestamp`).
+3. A branch `release-X.Y.Z`. In `CHANGELOG.md` the heading `## Unreleased` becomes `## X.Y.Z — DATE`, with the user-visible changes and the security fixes (with their identifiers) added. If a scanner has reported a finding in something a release contains since the last release, account for it in `vex/bearssl-tls13.openvex.json` (raise `version`, set `timestamp`).
 4. In [supported-versions.md](supported-versions.md): the new release is the latest; the previous one gets its end date (30 days from this release, see SECURITY.md).
 5. Commit with a sign-off (`git commit -s`), push, open the pull request, wait for the checks, merge.
 
 ## The tag
 
-6. `git checkout master && git pull`, then `git tag -s vX.Y.Z-tls13.N -m "vX.Y.Z-tls13.N"` (a signed annotated tag; the repository setting is `gpg.format ssh`, `user.signingkey` the path of your public key, then `git tag -v` to check it as in [verifying-releases.md](verifying-releases.md)) and `git push origin vX.Y.Z-tls13.N`. The tag starts the workflow `Release`.
+6. `git checkout master && git pull`, then `git tag -s vX.Y.Z -m "vX.Y.Z"` (a signed annotated tag; the repository setting is `gpg.format ssh`, `user.signingkey` the path of your public key, then `git tag -v` to check it as in [verifying-releases.md](verifying-releases.md)) and `git push origin vX.Y.Z`. The tag starts the workflow `Release`.
 7. Wait for it (`gh run watch`). It runs `ci.yml` first and publishes only if that passes.
 
 ## After

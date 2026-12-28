@@ -1,10 +1,12 @@
 # Changelog
 
-Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls13.N` ([docs/releasing.md](docs/releasing.md)).
+Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z` from 0.7.0 on, and were `X.Y.Z-tls13.N` before ([docs/releasing.md](docs/releasing.md)).
 
 ## Unreleased
 
-## 0.6.1-tls13.5 — 2026-12-28
+## 0.7.0 — 2026-12-28
+
+**Versions are no longer tied to upstream.** Upstream BearSSL has no release after 0.6 (its last commit this fork has is `7bea48e` of 2026-04-06), and its maintainer did not answer the report of the ECDSA timing fault below: it was emailed to the address on bearssl.org on 2026-11-28 and again on 2026-12-03, with the date of publication, and there was no reply by 2026-12-28 (a message through another channel was prepared; it is not known here whether it was sent). The fork's maintainer therefore judges upstream no longer able to take fixes, and this fork has its own numbers: plain `X.Y.Z`, the next one is `0.7.0`. The code is still upstream commit `7bea48e` plus this fork's changes, and upstream fixes are still merged by hand if any come. `0.6.1-tls13.5` was the name of this release while it was prepared; it was never tagged, and no tag or file has that name. The tags `v0.6.1-tls13.0` to `v0.6.1-tls13.4` stay as they are.
 
 Three security fixes in code that comes from upstream BearSSL, and changes to CI and tests. **Upgrade** if a program signs with ECDSA (TLS 1.2 or 1.3), if a TLS 1.2 server uses ALPN and resumes sessions, or if the library is built with clang (the release is a source archive: the compiler is yours). The three fixes are described below; each says what was run and what was not. No attack was tried on any of them. **Not run before the release:** the cost of the clang barrier (4 to 5 % RSA, 8 % elliptic curves was measured on 2026-12-19 and not repeated), the ASan and UBSan builds of the three fixes, the ALPN case in TLS 1.3, and `release.yml` itself with `release-program.yml` (this is its first run on a real tag, see [docs/verifying-releases.md](docs/verifying-releases.md)).
 
