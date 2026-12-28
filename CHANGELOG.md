@@ -4,6 +4,12 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z-tls1
 
 ## Unreleased
 
+## 0.6.1-tls13.5 — 2026-12-28
+
+Three security fixes in code that comes from upstream BearSSL, and changes to CI and tests. **Upgrade** if a program signs with ECDSA (TLS 1.2 or 1.3), if a TLS 1.2 server uses ALPN and resumes sessions, or if the library is built with clang (the release is a source archive: the compiler is yours). The three fixes are described below; each says what was run and what was not. No attack was tried on any of them. **Not run before the release:** the cost of the clang barrier (4 to 5 % RSA, 8 % elliptic curves was measured on 2026-12-19 and not repeated), the ASan and UBSan builds of the three fixes, the ALPN case in TLS 1.3, and `release.yml` itself with `release-program.yml` (this is its first run on a real tag, see [docs/verifying-releases.md](docs/verifying-releases.md)).
+
+**Support:** `v0.6.1-tls13.4` is supported until 2027-01-27, `v0.6.1-tls13.3` and `v0.6.1-tls13.2` until 2027-01-08, `v0.6.1-tls13.1` until 2027-01-07, for fixes of High and Critical problems only ([SECURITY.md](SECURITY.md)). The earlier releases (`v0.6.1-tls13.0` ended on 2026-12-22) are not supported.
+
 ### Security (fixed 2026-11-28, published 2026-12-28; found while nim-grpc was written)
 - ECDSA signing: the number of loop turns in `br_ecdsa_i15_bits2int()` and `br_ecdsa_i31_bits2int()` depended on the secret nonce (one turn less when its top bits are zero: 8 bits for P-256 with i31). This is code of upstream BearSSL and concerns every ECDSA signature made with it, in TLS 1.2 and 1.3, by a server or by a client with a certificate; RSA keys are not concerned. A leak of this kind can, in principle, give away the private key to someone who times many signatures. No attack was tried, and the difference measured is a few cycles.
 - The check is `python3 -I test/ct_bits2int_check.py` (MemorySanitizer, clang 18, `-O1`, `-O2`, `-Os`; JUnit XML; CI job `ct-check`): it fails on the code before the change and passes after it. The value barrier of `src/inner.h` (the clang fix below) is left out for this build (`BR_NO_CTBARRIER`), because MemorySanitizer reports a secret input of an asm statement; so the check sees the plain code of the two functions.
