@@ -59,9 +59,10 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHPp5WWSw0xFjlzPEtln90NY8dc7MUvkun/14yTINPM/
 (fingerprint `SHA256:lW4afK66UsIcTD4xXiwz2vutEsLvEYqYk+pTx+MuPHo`; it is also on https://github.com/zystem.keys). To check a signed tag:
 
 ```bash
-echo "10708003+zystem@users.noreply.github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHPp5WWSw0xFjlzPEtln90NY8dc7MUvkun/14yTINPM/" > allowed_signers
-git -c gpg.ssh.allowedSignersFile=allowed_signers tag -v vX.Y.Z
+git -c gpg.ssh.allowedSignersFile=docs/allowed_signers tag -v vX.Y.Z
 ```
+
+The file [`allowed_signers`](allowed_signers) holds the key above and the key of the second maintainer, Juliesergienko (fingerprint `SHA256:CJ6sDaGpNVxXxgfEprcfe2dzmDGtEaJmmhc2vsnVSgU`, its principal is `*`), so that a release can be made when the owner cannot. **Not run:** no tag has been signed with her key yet and `git tag -v` was not run with it; check her first tag before relying on it. Run on 2026-12-28 with the file: `git tag -v v0.7.0` printed a good signature of the owner's key.
 
 That prints `Good "git" signature for 10708003+zystem@users.noreply.github.com with ED25519 key SHA256:lW4a...`. Signing and checking were run on a throw-away tag on 2026-11-20 and on the tag `v0.6.1-tls13.1` on 2026-11-22 (good signature both times); `v0.6.1-tls13.0` is the only release tag that is not signed. The signatures of the release files do not depend on the tag. The source in the archive is the tree at the tag: compare it with `git archive vX.Y.Z-tls13.N` of a clone.
 
