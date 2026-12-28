@@ -1,6 +1,6 @@
 # Supported versions and features
 
-*Kind: reference.* State on 2026-12-09.
+*Kind: reference.* State on 2026-12-28.
 
 ## Protocol versions
 
@@ -52,7 +52,8 @@ Not run: Windows, 32-bit ARM, bare metal and other microcontrollers. The new cod
 
 | Release | Based on upstream | State |
 |---|---|---|
-| `v0.6.1-tls13.4` (2026-12-09) | `7bea48e` | latest, supported ([SECURITY.md](../SECURITY.md)) |
+| `v0.6.1-tls13.5` (2026-12-28) | `7bea48e` | latest, supported ([SECURITY.md](../SECURITY.md)) |
+| `v0.6.1-tls13.4` (2026-12-09) | `7bea48e` | supported until 2027-01-27, for fixes of high and critical problems only; **upgrade: ECDSA signing timing, ALPN on a resumed TLS 1.2 session, clang masks (see the changelog)** |
 | `v0.6.1-tls13.3` (2026-12-09) | `7bea48e` | supported until 2027-01-08, for fixes of high and critical problems only; **upgrade: a TLS 1.3 client stops when a record holds two handshake messages (two tickets of grpc-java)** |
 | `v0.6.1-tls13.2` (2026-12-08) | `7bea48e` | supported until 2027-01-08, for fixes of high and critical problems only |
 | `v0.6.1-tls13.1` (2026-11-22) | `7bea48e` | supported until 2027-01-07, for fixes of high and critical problems only; **upgrade: a client or a server that allows only TLS 1.3 does not work** |
