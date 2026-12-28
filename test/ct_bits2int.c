@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 BearSSL TLS 1.3 fork contributors
+ */
+
 /*
  * The nonce of an ECDSA signature goes through br_ecdsa_i*_bits2int(). This
  * program marks the input as uninitialized for MemorySanitizer, which then
