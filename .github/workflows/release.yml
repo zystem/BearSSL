@@ -43,12 +43,14 @@ jobs:
       id-token: write        # keyless signing
       attestations: write
       packages: write        # GitHub checks it even when no image is passed
-    uses: zystem/ci/.github/workflows/release-program.yml@65abc5d0d9ff159c28c8cafa42d6d30c6a44d706 # v0.1.3
+    uses: zystem/ci/.github/workflows/release-program.yml@3a8d3bd4747eab42f1785230e85e97cf49d3f1ce # v0.1.4
     with:
       artifact: dist
       files: |
         bearssl-tls13-*.tar.gz
         bearssl-tls13-*.openvex.json
       notes: generate
+      # the sums file and its bundle carry the tag: SHA256SUMS-vX.Y.Z, SHA256SUMS-vX.Y.Z.sigstore.json
+      sums-name: SHA256SUMS-${{ github.ref_name }}
       # syft finds packages by their manifests: the copy of mlkem-native has none
       sbom-post: .github/sbom_vendored.py

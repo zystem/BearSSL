@@ -4,9 +4,13 @@ Changes against upstream BearSSL `7bea48e`. Dates 2026. Versions are `X.Y.Z` fro
 
 ## Unreleased
 
+### Changed (2026-12-29): the sums file of a release has the version in its name
+
+- `release.yml` pins zystem/ci `v0.1.4` (`3a8d3bd`, was `v0.1.3`) and passes `sums-name: SHA256SUMS-${{ github.ref_name }}`: the next release has `SHA256SUMS-vX.Y.Z` and `SHA256SUMS-vX.Y.Z.sigstore.json` ([docs/verifying-releases.md](docs/verifying-releases.md)). `v0.7.0` keeps `SHA256SUMS` and is not changed. With the VEX name below every asset this repository names carries the release (OpenSSF baseline `OSPS-BR-02.02`). **Not run:** a real release with the custom name (zystem/ci ran unit tests of the name only; the next tag is the first run); `actionlint`.
+
 ### Changed (2026-12-28): the VEX document of a release has the version in its name
 
-- `release.yml` publishes `bearssl-tls13-X.Y.Z.openvex.json` (it was `bearssl-tls13.openvex.json`), so that every asset that this repository names carries the release (OpenSSF baseline `OSPS-BR-02.02`). `SHA256SUMS` and `SHA256SUMS.sigstore.json` are named by the shared workflow of zystem/ci; a request to name them with the version was sent to its session. **Not run:** `release.yml` with the new name (the next tag is its first run; `v0.7.0` keeps the old names and is not changed); `actionlint`.
+- `release.yml` publishes `bearssl-tls13-X.Y.Z.openvex.json` (it was `bearssl-tls13.openvex.json`), so that every asset that this repository names carries the release (OpenSSF baseline `OSPS-BR-02.02`). `SHA256SUMS` and its bundle are covered by the entry above. **Not run:** `release.yml` with the new name (the next tag is its first run; `v0.7.0` keeps the old names and is not changed); `actionlint`.
 
 ## 0.7.0 — 2026-12-28
 
